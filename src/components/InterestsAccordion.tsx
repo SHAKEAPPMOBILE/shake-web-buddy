@@ -7,6 +7,8 @@ interface InterestsAccordionProps {
   onToggle: (interest: string) => void;
   shaking: boolean;
   onShakingEnd: () => void;
+  /** Start with every group closed (default: the first group is open). */
+  startClosed?: boolean;
 }
 
 export function InterestsAccordion({
@@ -14,8 +16,9 @@ export function InterestsAccordion({
   onToggle,
   shaking,
   onShakingEnd,
+  startClosed = false,
 }: InterestsAccordionProps) {
-  const [activeCategory, setActiveCategory] = useState<string | null>(INTEREST_CATEGORIES[0].name);
+  const [activeCategory, setActiveCategory] = useState<string | null>(startClosed ? null : INTEREST_CATEGORIES[0].name);
 
   // Auto-close after 10 seconds; resets whenever a different category is opened
   useEffect(() => {
@@ -49,9 +52,10 @@ export function InterestsAccordion({
               onClick={() => setActiveCategory(isActive ? null : category.name)}
               className={cn(
                 "px-3 py-1.5 rounded-full text-sm font-medium border transition-colors",
+                // Groups are black, so blue stays for the interests themselves.
                 isActive
-                  ? "bg-blue-500 text-white border-blue-500"
-                  : "bg-background text-foreground border-border hover:border-blue-400"
+                  ? "bg-gray-900 text-white border-gray-900"
+                  : "bg-background text-foreground border-border hover:border-gray-400"
               )}
             >
               {category.name}

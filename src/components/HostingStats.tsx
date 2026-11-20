@@ -8,12 +8,13 @@ import { getActivityEmoji, getActivityLabel } from "@/data/activityTypes";
 import { getPlanEmojis } from "@/lib/activityDetection";
 import { HostedEventSheet, type HostedEvent } from "@/components/HostedEventSheet";
 import { useEmojiSearchVersion } from "@/hooks/useEmojiSearchVersion";
+import { EventThumb } from "@/components/EventThumb";
 
 // Plans the person actually made: not the standing Dinner/Brunch slots, not 24-hour quick posts.
 const hostedPlans = () =>
   supabase
     .from("user_activities")
-    .select("id, activity_type, note, scheduled_for, requires_ticket")
+    .select("id, activity_type, note, scheduled_for, requires_ticket, promo_image_url")
     .not("is_auto_generated", "is", true)
     .not("is_quick_post", "is", true);
 
@@ -46,7 +47,8 @@ export function HostingStats({ userId }: { userId: string | undefined }) {
     let cancelled = false;
     (async () => {
       const { data: plans } = await hostedPlans().eq("user_id", userId).order("scheduled_for", { ascending: false });
-      const rows = (plans ?? []) as { id: string; activity_type: string; note: string | null; scheduled_for: string; requires_ticket: boolean | null }[];
+      const rows = (plans ?? []) as { id: string; activity_type: string; note: string | null; scheduled_for: string; requires_ticket: boolean | null; promo_image_url: string | null }[];
+      const { data: me } = await supabase.from("profiles").select("name, avatar_url").eq("user_id", userId).maybeSingle();
       const ids = rows.map((r) => r.id);
       // plan_attendance / plan_tickets aren't in the generated Supabase types yet.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -65,6 +67,10 @@ export function HostingStats({ userId }: { userId: string | undefined }) {
         id: r.id,
         title: r.note?.trim() || getActivityLabel(r.activity_type),
         emoji: getPlanEmojis(r.activity_type, r.note)[0] ?? getActivityEmoji(r.activity_type),
+        activityType: r.activity_type,
+        imageUrl: r.promo_image_url,
+        hostAvatar: me?.avatar_url ?? null,
+        hostName: me?.name ?? null,
         date: parseDbDate(r.scheduled_for),
         attendees: attendeesBy.get(r.id) ?? 0,
         scanned: scannedBy.get(r.id) ?? 0,
@@ -92,7 +98,7 @@ export function HostingStats({ userId }: { userId: string | undefined }) {
   const row = (e: HostedEvent, lead: React.ReactNode) => (
     <button key={e.id} type="button" onClick={() => setOpenEvent(e)} className="flex w-full items-center gap-3 py-2 text-left active:opacity-60">
       {lead}
-      <span className="text-xl leading-none">{e.emoji}</span>
+      <EventThumb activityType={e.activityType} imageUrl={e.imageUrl} hostAvatar={e.hostAvatar} hostName={e.hostName} />
       <div className="flex-1 min-w-0">
         <p className="text-sm font-medium text-gray-900 truncate">{e.title}</p>
         <p className="text-xs text-gray-400">{format(e.date, "MMM d, yyyy")}</p>

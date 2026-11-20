@@ -11,6 +11,7 @@ import { useEmojiSearchVersion } from "@/hooks/useEmojiSearchVersion";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { getDisplayAvatarUrl } from "@/lib/avatar";
 import { UserProfileDialog } from "@/components/UserProfileDialog";
+import { EventThumb } from "@/components/EventThumb";
 
 type RpcResult = Promise<{ data: unknown; error: { message: string } | null }>;
 // my_attended_events / get_attended_event_people come from migration 20261030120000_attended_events.sql, not in the generated types yet.
@@ -26,12 +27,16 @@ interface AttendedRow {
   host_name: string | null;
   host_avatar: string | null;
   attendees: number;
+  promo_image_url: string | null;
 }
 
 interface AttendedEvent {
   id: string;
   title: string;
   emoji: string;
+  activityType: string;
+  imageUrl: string | null;
+  hostAvatar: string | null;
   date: Date;
   city: string | null;
   hostName: string | null;
@@ -57,6 +62,9 @@ function useAttendedEvents(userId: string | undefined): AttendedEvent[] | null {
         id: r.activity_id,
         title: r.note?.trim() || getActivityLabel(r.activity_type),
         emoji: getPlanEmojis(r.activity_type, r.note)[0] ?? getActivityEmoji(r.activity_type),
+        activityType: r.activity_type,
+        imageUrl: r.promo_image_url,
+        hostAvatar: r.host_avatar,
         date: parseDbDate(r.scheduled_for),
         city: r.city,
         hostName: r.host_name,
@@ -92,7 +100,7 @@ export function AttendingStats({ userId }: { userId: string | undefined }) {
 
   const row = (e: AttendedEvent) => (
     <button key={e.id} type="button" onClick={() => setOpen(e)} className="flex w-full items-center gap-3 py-2 text-left active:opacity-60">
-      <span className="text-xl leading-none">{e.emoji}</span>
+      <EventThumb activityType={e.activityType} imageUrl={e.imageUrl} hostAvatar={e.hostAvatar} hostName={e.hostName} />
       <div className="flex-1 min-w-0">
         <p className="text-sm font-medium text-gray-900 truncate">{e.title}</p>
         <p className="text-xs text-gray-400 truncate">
@@ -158,8 +166,8 @@ function AttendedEventSheet({ event, onClose }: { event: AttendedEvent; onClose:
               <X className="h-4 w-4" />
             </button>
             <div className="shrink-0 px-5 pb-3 pr-14">
-              <p className="text-2xl leading-none">{event.emoji}</p>
-              <h3 className="mt-1 text-lg font-bold text-gray-900">{event.title}</h3>
+              <EventThumb activityType={event.activityType} imageUrl={event.imageUrl} hostAvatar={event.hostAvatar} hostName={event.hostName} className="h-12 w-12" />
+              <h3 className="mt-2 text-lg font-bold text-gray-900">{event.title}</h3>
               <p className="text-sm text-gray-400">{format(event.date, "EEE, MMM d, yyyy · h:mm a")}{event.city ? ` · ${event.city}` : ""}</p>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto border-t border-gray-100 px-5 pt-2">

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef, type CSSProperties } from "react";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
-import { User, LogOut, Settings, Video, CreditCard, Share2, Copy, Check, Globe, Wallet, ExternalLink, Loader2, Mail, Trash2, DollarSign, Shield, Clock, CheckCircle, XCircle, Ghost, ScanFace, Sun, Smartphone, Bell, ChevronRight, Instagram, Lock, FileText, AlertTriangle, Users, Trophy, Ticket, CalendarSync } from "lucide-react";
+import { User, LogOut, Settings, Video, CreditCard, Share2, Copy, Check, Globe, Wallet, ExternalLink, Loader2, Mail, Trash2, DollarSign, Shield, Clock, CheckCircle, XCircle, Ghost, ScanFace, Sun, Smartphone, Bell, ChevronRight, Instagram, Lock, FileText, AlertTriangle, Users, Trophy, Ticket, CalendarSync, AlarmClock } from "lucide-react";
 import { ManageFriendsDialog } from "@/components/ManageFriendsDialog";
 import { useFriends } from "@/hooks/useFriends";
 import { useAuth } from "@/contexts/AuthContext";
@@ -16,6 +16,7 @@ import { cn, getPriceValue } from "@/lib/utils";
 import { HostingStats, useHostedCount } from "@/components/HostingStats";
 import { AttendingStats, useAttendedCount } from "@/components/AttendingStats";
 import { ImportEvents } from "@/components/ImportEvents";
+import { EventAlerts } from "@/components/EventAlerts";
 import { PointsDashboard } from "../PointsDashboard";
 import { useUserPoints } from "@/hooks/useUserPoints";
 import { PointsDisplay } from "@/components/PointsDisplay";
@@ -100,7 +101,7 @@ export function ProfileTab({ onSignOut, initialOpenSubscription, onSubscriptionO
   // auto-collapses whichever was open; the scroll-into-view in
   // toggleSection compensates for the layout shift that causes, so the row
   // just opened doesn't end up pushed almost out of view.
-  type ProfileSection = "points" | "payouts" | "friends" | "paranormal" | "referral" | "hosting" | "attending" | "importEvents";
+  type ProfileSection = "points" | "payouts" | "friends" | "paranormal" | "referral" | "hosting" | "attending" | "importEvents" | "alerts";
   const [expandedSection, setExpandedSection] = useState<ProfileSection | null>(null);
   const sectionRefs = {
     points: useRef<HTMLButtonElement>(null),
@@ -111,6 +112,7 @@ export function ProfileTab({ onSignOut, initialOpenSubscription, onSubscriptionO
     hosting: useRef<HTMLButtonElement>(null),
     attending: useRef<HTMLButtonElement>(null),
     importEvents: useRef<HTMLButtonElement>(null),
+    alerts: useRef<HTMLButtonElement>(null),
   };
   const toggleSection = (section: ProfileSection) => {
     setExpandedSection((prev) => {
@@ -134,7 +136,8 @@ export function ProfileTab({ onSignOut, initialOpenSubscription, onSubscriptionO
   // collapse it — otherwise its expanded content trails off invisibly above
   // the fold with nothing left on screen to tie it to.
   useEffect(() => {
-    if (!expandedSection) return;
+    // Import events holds a long review list the person scrolls through freely; it closes only when its row is tapped.
+    if (!expandedSection || expandedSection === "importEvents") return;
     const container = scrollContainerRef.current;
     const button = sectionRefs[expandedSection].current;
     if (!container || !button) return;
@@ -802,6 +805,27 @@ export function ProfileTab({ onSignOut, initialOpenSubscription, onSubscriptionO
             {expandedSection === "importEvents" && (
               <div className="px-4 py-4 bg-gray-50 animate-fade-in">
                 <ImportEvents />
+              </div>
+            )}
+
+            {/* Event alerts — a push for trending events they will like, plus a weekly email */}
+            <button
+              ref={sectionRefs.alerts}
+              onClick={() => toggleSection("alerts")}
+              className="w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 transition-colors text-left"
+            >
+              <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: "#8B5CF6" }}>
+                <AlarmClock className="w-5 h-5 text-white" />
+              </div>
+              <div className="flex-1">
+                <span className="text-sm font-medium text-gray-900">{t('alerts.title', 'Event alerts')}</span>
+                <p className="text-xs text-gray-400">{t('alerts.subtitle', 'Trending events you will like')}</p>
+              </div>
+              <ChevronRight className={cn("w-4 h-4 text-gray-300 transition-transform", expandedSection === "alerts" && "rotate-90")} />
+            </button>
+            {expandedSection === "alerts" && (
+              <div className="px-4 py-4 bg-gray-50 animate-fade-in">
+                <EventAlerts />
               </div>
             )}
 

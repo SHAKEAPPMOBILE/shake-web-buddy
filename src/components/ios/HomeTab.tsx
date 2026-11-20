@@ -21,6 +21,7 @@ import { ActivityDetailsCard } from "./ActivityDetailsCard";
 import { MatchMeUpCard, MatchedProfile } from "./MatchMeUpCard";
 import { UserProfileDialog } from "@/components/UserProfileDialog";
 import { LivingActivityIcon } from "@/components/LivingActivityIcon";
+import { SpinningGlobe } from "@/components/ios/DiscoverCards";
 import { ShakeGlassDialog } from "@/components/ShakeGlassDialog";
 import { EmojiShine } from "@/components/EmojiShine";
 import { getDisplayAvatarUrl } from "@/lib/avatar";
@@ -36,10 +37,6 @@ const CAROUSEL_FIXED_ORDER = ['dinner', 'brunch'];
 // ready to ship.
 const MATCH_ME_UP_ENABLED = false;
 
-// How long to wait before re-showing the "Enable Shake to Join" prompt to
-// someone who already dismissed or denied it — roughly 3 months.
-const SHAKE_PERMISSION_RECHECK_MS = 90 * 24 * 60 * 60 * 1000;
-
 // Hoisted so it can be referenced in state declarations inside the component.
 type CarouselItem = {
   id: string;
@@ -50,6 +47,8 @@ type CarouselItem = {
   nextDate: Date | null;
   isProposePlan?: boolean;
   isMatchMeUp?: boolean;
+  /** "Find on the web": the golden globe that takes you to Plans and starts the search. */
+  isDiscover?: boolean;
 };
 
 /**
@@ -198,17 +197,16 @@ export function HomeTab({ onSelectActivity, onConfirmActivity, showActivities = 
     };
   }, [meetPhrases.length]);
 
-  // Show the shake permission prompt once at signup, then at most once every
-  // ~3 months after that while still not granted — it used to re-check a
-  // sessionStorage flag, which clears every time the tab/app session ends,
-  // so on native (where closing and reopening the app is a new session) it
-  // was effectively showing on almost every launch instead of rarely.
+  // Show the shake permission prompt exactly once, right after signup. Whatever the person answers (or just closes it),
+  // it never comes back by itself; turning shake on later is done in Profile settings.
   useEffect(() => {
     if (!user) return;
     if (localStorage.getItem("shake_motion_permission") === "granted") return;
-    const lastPrompted = Number(localStorage.getItem("shake_permission_last_prompted") ?? 0);
-    if (Date.now() - lastPrompted < SHAKE_PERMISSION_RECHECK_MS) return;
-    const timer = setTimeout(() => setShowShakePermissionPrompt(true), 800);
+    if (localStorage.getItem("shake_permission_last_prompted") !== null) return; // asked before
+    const timer = setTimeout(() => {
+      localStorage.setItem("shake_permission_last_prompted", String(Date.now())); // counts as asked the moment it is shown
+      setShowShakePermissionPrompt(true);
+    }, 800);
     return () => clearTimeout(timer);
   }, [user]);
 
@@ -254,18 +252,14 @@ export function HomeTab({ onSelectActivity, onConfirmActivity, showActivities = 
 
     window.addEventListener("devicemotion", handleMotion);
 
-    // iOS can drop the OS-level motion permission (app update, reinstall) while
-    // our localStorage flag still says "granted" — the listener then never
-    // fires and shaking silently does nothing. If no motion event arrives, clear
-    // the stale flag and re-show the Enable Shake prompt (its button is the user
-    // gesture requestPermission needs).
+    // iOS can drop the OS-level motion permission (app update, reinstall) while our localStorage flag still says
+    // "granted" — the listener then never fires. Clear the stale flag so Profile settings shows shake as off again,
+    // but do NOT pop the "Enable Shake to Join" prompt back up: it is shown once at signup only.
     const staleCheck = window.setTimeout(() => {
       if (motionSeen) return;
       if (typeof (DeviceMotionEvent as any)?.requestPermission !== "function") return;
       if (localStorage.getItem("shake_motion_permission") !== "granted") return;
       localStorage.removeItem("shake_motion_permission");
-      localStorage.removeItem("shake_permission_last_prompted");
-      setShowShakePermissionPrompt(true);
     }, 4000);
 
     return () => {
@@ -302,6 +296,16 @@ export function HomeTab({ onSelectActivity, onConfirmActivity, showActivities = 
       dayNumber: null,
       nextDate: null,
       isProposePlan: true,
+    });
+
+    // "Find on the web" sits right after "Propose a plan".
+    orderedItems.push({
+      id: 'discover-web',
+      label: t('discover.findBtn', 'Find on the web'),
+      emoji: '🪩',
+      dayNumber: null,
+      nextDate: null,
+      isDiscover: true,
     });
 
     // "Match me up" — always last, opt-in (nothing happens until tapped).
@@ -346,7 +350,7 @@ export function HomeTab({ onSelectActivity, onConfirmActivity, showActivities = 
     const activity = CAROUSEL_ITEMS[smartIndex];
 
     // Sunday, "Propose a plan", or "Match me up" slot → fall back to the full carousel
-    if (!activity || activity.isProposePlan || activity.isMatchMeUp) {
+    if (!activity || activity.isProposePlan || activity.isMatchMeUp || activity.isDiscover) {
       setCurrentActivityIndex(smartIndex);
       onOpenActivities?.();
       return;
@@ -550,6 +554,13 @@ export function HomeTab({ onSelectActivity, onConfirmActivity, showActivities = 
       if (activityToSelect.isProposePlan) {
         onCloseActivities?.();
         navigate("/propose-plan");
+        tappedActivityRef.current = null;
+        return;
+      }
+      // "Find on the web": off to the Plans tab, where the search runs and the results appear.
+      if (activityToSelect.isDiscover) {
+        onCloseActivities?.();
+        navigate("/", { state: { activeTab: "plans", discoverSearch: true } });
         tappedActivityRef.current = null;
         return;
       }
@@ -909,6 +920,10 @@ export function HomeTab({ onSelectActivity, onConfirmActivity, showActivities = 
                     <div className="text-5xl md:text-6xl font-handwritten text-foreground">
                       {t('home.proposePlan', 'Propose a plan')}
                     </div>
+                  ) : currentActivity?.isDiscover ? (
+                    <div className="text-5xl md:text-6xl font-handwritten text-foreground">
+                      {t('discover.findBtn', 'Find on the web')}
+                    </div>
                   ) : currentActivity?.isMatchMeUp ? (
                     <div className="text-5xl md:text-6xl font-handwritten text-foreground">
                       {t('home.matchMeUp', 'Match me up')}
@@ -933,7 +948,9 @@ export function HomeTab({ onSelectActivity, onConfirmActivity, showActivities = 
                       }}
                       onClick={handleActivitySelect}
                     >
-                      {currentActivity?.icon ? (
+                      {currentActivity?.isDiscover ? (
+                        <SpinningGlobe spinning={false} className="w-full h-full" />
+                      ) : currentActivity?.icon ? (
                         <LivingActivityIcon
                           activityType={currentActivity.id}
                           src={currentActivity.icon}
@@ -957,12 +974,14 @@ export function HomeTab({ onSelectActivity, onConfirmActivity, showActivities = 
                   <div className="text-xl font-semibold text-foreground">
                     {currentActivity?.isProposePlan
                       ? t('home.anytimeAnywhere', 'Anytime, Anywhere.')
+                      : currentActivity?.isDiscover
+                        ? t('discover.homeSub', 'Events picked for you')
                       : currentActivity?.isMatchMeUp
                         ? t('home.findYourMatch', 'Find a match')
                         : currentActivity?.label}
                   </div>
                   {/* Attendee avatars — who's already joined this activity, tap to view their profile */}
-                  {!currentActivity?.isProposePlan && !currentActivity?.isMatchMeUp && carouselJoinAvatars.length > 0 && (
+                  {!currentActivity?.isProposePlan && !currentActivity?.isMatchMeUp && !currentActivity?.isDiscover && carouselJoinAvatars.length > 0 && (
                     <div className="mt-2 flex items-center justify-center">
                       {carouselJoinAvatars.slice(0, 3).map((a, i) => (
                         <button
@@ -1159,7 +1178,7 @@ export function HomeTab({ onSelectActivity, onConfirmActivity, showActivities = 
       {/* ── Shake chooser: join the activity of the moment, or match ───────── */}
       {showShakeChooser && !showShakeConfirm && !showAlreadyJoinedDialog && !matchFromShake && (() => {
         const smart = CAROUSEL_ITEMS[getSmartCarouselIndex()];
-        const joinable = !!smart && !smart.isProposePlan && !smart.isMatchMeUp;
+        const joinable = !!smart && !smart.isProposePlan && !smart.isMatchMeUp && !smart.isDiscover;
         return (
           <ShakeGlassDialog onClose={() => setShowShakeChooser(false)} icon="📳">
               <h2 className="text-xl font-bold text-gray-900">{t("home.shakeChooserTitle", "You shook it!")}</h2>

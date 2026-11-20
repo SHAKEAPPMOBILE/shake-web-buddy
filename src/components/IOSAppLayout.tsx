@@ -64,6 +64,10 @@ export function IOSAppLayout() {
   // call) so the Plans tab opens the swipe feed directly on the plan the user just
   // created, instead of landing back on whatever tab they created it from.
   const [pendingNewPlanId, setPendingNewPlanId] = useState<string | null>(null);
+  // The city that plan is in, when known (imported events can be in another city than the person's own).
+  const [pendingNewPlanCity, setPendingNewPlanCity] = useState<string | null>(null);
+  // Home's "Find on the web" card sends people to Plans to run the search there.
+  const [pendingDiscover, setPendingDiscover] = useState(false);
   const [duplicateActivityBlock, setDuplicateActivityBlock] = useState<{
     activityType: string;
     oldCity: string;
@@ -197,6 +201,8 @@ export function IOSAppLayout() {
       activityId?: string;
       other_user_id?: string;
       pendingNewPlanId?: string;
+      pendingNewPlanCity?: string;
+      discoverSearch?: boolean;
     } | null;
     if (!state) return;
 
@@ -210,8 +216,13 @@ export function IOSAppLayout() {
       setActiveTab("plans");
       shouldClear = true;
     }
+    if (state.discoverSearch) {
+      setPendingDiscover(true);
+      shouldClear = true;
+    }
     if (state.pendingNewPlanId) {
       setPendingNewPlanId(state.pendingNewPlanId);
+      setPendingNewPlanCity(state.pendingNewPlanCity ?? null);
       shouldClear = true;
     }
     if (state.activeTab === "home") {
@@ -698,7 +709,10 @@ export function IOSAppLayout() {
             pendingPaidActivityId={pendingPaidActivityId}
             onPendingPaidActivityHandled={() => setPendingPaidActivityId(null)}
             pendingNewPlanId={pendingNewPlanId}
-            onPendingNewPlanHandled={() => setPendingNewPlanId(null)}
+            pendingNewPlanCity={pendingNewPlanCity}
+            onPendingNewPlanHandled={() => { setPendingNewPlanId(null); setPendingNewPlanCity(null); }}
+            pendingDiscover={pendingDiscover}
+            onPendingDiscoverHandled={() => setPendingDiscover(false)}
             onOpenEvents={() => openNearYou("plans")}
             onJoinActivity={handleOpenActivities}
             onConfirmActivity={handleHomeActivitySelect}

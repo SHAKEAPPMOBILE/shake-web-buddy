@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { EventThumb } from "@/components/EventThumb";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { format } from "date-fns";
@@ -15,6 +16,10 @@ export interface HostedEvent {
   id: string;
   title: string;
   emoji: string;
+  activityType: string;
+  imageUrl?: string | null;
+  hostAvatar?: string | null;
+  hostName?: string | null;
   date: Date;
   attendees: number;
   scanned: number;
@@ -113,7 +118,7 @@ export function HostedEventSheet({ event, onClose }: { event: HostedEvent; onClo
         </button>
 
         <div className="shrink-0 px-5 pb-3 pr-14">
-          <p className="text-2xl leading-none">{event.emoji}</p>
+          <EventThumb activityType={event.activityType} imageUrl={event.imageUrl} hostAvatar={event.hostAvatar} hostName={event.hostName} className="h-12 w-12" />
           <h3 className="mt-1 text-lg font-bold text-gray-900">{event.title}</h3>
           <p className="text-sm text-gray-400">{format(event.date, "EEE, MMM d, yyyy · h:mm a")}</p>
           <div className="mt-3 flex gap-6">

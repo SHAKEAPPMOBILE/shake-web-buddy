@@ -89,7 +89,12 @@ interface PlansTabProps {
   onPendingPaidActivityHandled?: () => void;
   /** ID of a plan the user just created — opens the swipe feed on it once loaded. */
   pendingNewPlanId?: string | null;
+  /** The city that plan is in, when known: Plans opens the matching tab (City, or All cities for another city). */
+  pendingNewPlanCity?: string | null;
   onPendingNewPlanHandled?: () => void;
+  /** Home's "Find on the web" was tapped: show the scroll feed under My City, go to the globe card and search. */
+  pendingDiscover?: boolean;
+  onPendingDiscoverHandled?: () => void;
   onOpenEvents?: () => void;
   onJoinActivity?: () => void;
   /** Same callback HomeTab's carousel uses — joins a standing city group
@@ -137,7 +142,7 @@ interface MyActivePlan {
  *  from hiding a card the user is actually in. */
 const normalizeCity = (city: string): string => city.trim().toLowerCase();
 
-export function PlansTab({ onChatViewChange, pendingPaidActivityId, onPendingPaidActivityHandled, pendingNewPlanId, onPendingNewPlanHandled, onOpenEvents, onJoinActivity, onConfirmActivity, initialFilter = 'city', onSwipeBeyondEdge }: PlansTabProps = {}) {
+export function PlansTab({ onChatViewChange, pendingPaidActivityId, onPendingPaidActivityHandled, pendingNewPlanId, pendingNewPlanCity, onPendingNewPlanHandled, pendingDiscover, onPendingDiscoverHandled, onOpenEvents, onJoinActivity, onConfirmActivity, initialFilter = 'city', onSwipeBeyondEdge }: PlansTabProps = {}) {
   const { t, i18n } = useTranslation();
   const { style: plansSettlingGradientStyle } = useSettlingGradient("plans");
   const { selectedLanguage } = useLanguage();
@@ -176,6 +181,13 @@ export function PlansTab({ onChatViewChange, pendingPaidActivityId, onPendingPai
   // "Friends" is a third, orthogonal filter — independent of My City/All Cities,
   // with its own fetch (friend plans aren't city-scoped).
   const [showFriendsOnly, setShowFriendsOnly] = useState(initialFilter === 'friends');
+  // Coming from Home's "Find on the web": the scroll feed under My City is where the globe card lives.
+  useEffect(() => {
+    if (!pendingDiscover) return;
+    setTabView('scroll');
+    setShowAllCities(false);
+    setShowFriendsOnly(false);
+  }, [pendingDiscover]);
 
   // Swipe sideways in the scroll feed to move between My City → All cities →
   // Friends → (back to My City). Fingers moving left = forward/next,
@@ -1243,6 +1255,26 @@ export function PlansTab({ onChatViewChange, pendingPaidActivityId, onPendingPai
     return !entry || entry.creator_name === "...";
   })();
 
+  // A just-imported event can be in another city (a band's tour): open the tab it lives in, and if it still isn't
+  // in that list once everything has loaded, try the other tab once before giving up (so the loader never hangs).
+  const pendingTabFallbackRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pendingNewPlanId || !pendingNewPlanCity || !selectedCity) return;
+    const elsewhere = normalizeCity(pendingNewPlanCity) !== normalizeCity(selectedCity);
+    if (elsewhere !== showAllCities) { setShowAllCities(elsewhere); setShowFriendsOnly(false); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingNewPlanId, pendingNewPlanCity, selectedCity]);
+  useEffect(() => {
+    if (!pendingNewPlanId || !pendingNewPlanCity || !hasCompletedFullFetch) return;
+    if (combinedPlansList.some((p) => p.id === pendingNewPlanId)) return;
+    if (pendingTabFallbackRef.current !== pendingNewPlanId) {
+      pendingTabFallbackRef.current = pendingNewPlanId;
+      setShowAllCities((v) => !v);
+      return;
+    }
+    onPendingNewPlanHandled?.(); // not in either tab: stop waiting
+  }, [pendingNewPlanId, pendingNewPlanCity, hasCompletedFullFetch, combinedPlansList, onPendingNewPlanHandled]);
+
   // Open the swipe feed on a plan the user just created (see PlansTabProps.pendingNewPlanId,
   // set by ProposePlanPage's navigate("/", { state: { pendingNewPlanId } }) on success).
   // Waits for it to actually show up in combinedPlansList — fetchPlans' initial load /
@@ -2225,6 +2257,10 @@ export function PlansTab({ onChatViewChange, pendingPaidActivityId, onPendingPai
               startIndex={0}
               myCity={selectedCity}
               inline
+              showDiscover={!showAllCities}
+              onProposePlan={handleCreatePlan}
+              autoDiscover={!!pendingDiscover}
+              onAutoDiscoverHandled={onPendingDiscoverHandled}
               onClose={() => setTabView('list')}
               onJoinInPlace={(plan) => handleFeedJoin(plan as PlanActivity)}
               onPayForPlan={(plan) => setPaidActivityDetail(plan as PlanActivity)}

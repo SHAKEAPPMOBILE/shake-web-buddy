@@ -16,7 +16,7 @@
 import { useEffect, useRef, useCallback, useState, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { format, isToday, isTomorrow } from "date-fns";
-import { ChevronLeft, Volume2, VolumeX, User, Send, Pause, ArrowUpRight } from "lucide-react";
+import { ChevronLeft, Volume2, VolumeX, User, Send, Pause, ArrowUpRight, Search, X } from "lucide-react";
 import { parseDbDate } from "@/lib/date-utils";
 import { getPriceValue, cn } from "@/lib/utils";
 import { getActivityIcon, getActivityEmoji, getActivityLabel, ACTIVITY_START_TIMES } from "@/data/activityTypes";
@@ -41,6 +41,9 @@ import { PlanParticipantsDialog } from "@/components/PlanParticipantsDialog";
 import { PlanDescriptionDialog } from "@/components/PlanDescriptionDialog";
 import { LivingActivityIcon } from "@/components/LivingActivityIcon";
 import { toast } from "@/lib/app-toast";
+import { useDiscoverEvents } from "@/hooks/useDiscoverEvents";
+import { DiscoverInterestsSheet } from "@/components/ios/DiscoverInterestsSheet";
+import { CATEGORY_EMOJI, DiscoverCtaCard, DiscoverEventCard, ProposePlanCard } from "@/components/ios/DiscoverCards";
 import type { UserActivity } from "@/hooks/useUserActivities";
 import type { CohostAvatar } from "@/components/PlanAvatarStack";
 
@@ -93,6 +96,13 @@ interface PlanSwipeFeedProps {
   /** Called after the viewer changes the background on one of their OWN
    *  plans — same reasoning as onPlanDeleted, for background_id. */
   onPlanBackgroundChanged?: (planId: string, backgroundId: string | null) => void;
+  /** Adds the "Find on the web" card after the last plan, followed by this week's picks. */
+  showDiscover?: boolean;
+  /** With showDiscover: ends the list (after every plan and pick) with a "Propose a plan" card that calls this. */
+  onProposePlan?: () => void;
+  /** With showDiscover: jump to the "Find on the web" card and run the search (Home's globe sends people here). */
+  autoDiscover?: boolean;
+  onAutoDiscoverHandled?: () => void;
 }
 
 /* ── Sort helper: my-city first, soonest-scheduled first within each group ── */
@@ -255,15 +265,21 @@ function FeedCard({ plan, isOwn, inline, scrollContainerRef, onJoinInPlace, onPa
   const [shareOpen, setShareOpen] = useState(false);
   const [previewAvatars, setPreviewAvatars] = useState<{ user_id: string; name: string | null; avatar_url: string | null }[]>([]);
   // An event imported from an organizer's own website sends people back there to register.
-  const { data: externalUrl } = useQuery({
+  const { data: externalInfo } = useQuery({
     queryKey: ["external-url", plan.id],
     enabled: !plan.is_auto_generated && /^[0-9a-f-]{36}$/i.test(plan.id),
     staleTime: 10 * 60 * 1000,
     queryFn: async () => {
-      const { data } = await supabase.from("user_activities").select("external_url").eq("id", plan.id).maybeSingle();
-      return ((data as { external_url?: string | null } | null)?.external_url) ?? null;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data } = await (supabase as any).from("user_activities").select("external_url, is_web_event").eq("id", plan.id).maybeSingle();
+      const row = data as { external_url?: string | null; is_web_event?: boolean | null } | null;
+      return { url: row?.external_url ?? null, web: !!row?.is_web_event };
     },
   });
+  // A web event is joined inside SHAKE (the link is its ticket link); any other imported event sends people to the organizer to register.
+  const isWebEvent = !!externalInfo?.web;
+  const ticketUrl = externalInfo?.url ?? null;
+  const externalUrl = isWebEvent ? null : ticketUrl;
   const openExternal = (url: string) => {
     if (Capacitor.isNativePlatform()) void Browser.open({ url });
     else window.open(url, "_blank", "noopener,noreferrer");
@@ -802,15 +818,18 @@ setLowRes(Math.max(videoWidth, videoHeight) < 600);
           </div>
         )}
 
-        {/* Share to a friend */}
-        <button
-          type="button"
-          onClick={handleShare}
-          aria-label={t('plans.sharePlan', 'Share this plan')}
-          className="flex items-center justify-center p-1 transition-opacity hover:opacity-80"
-        >
-          <Send className="w-6 h-6 text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]" />
-        </button>
+        {/* Tickets: the organizer's own page, for an event found on the web */}
+        {isWebEvent && ticketUrl && (
+          <button
+            type="button"
+            onClick={() => openExternal(ticketUrl)}
+            aria-label={t('discover.tickets', 'Tickets')}
+            className="flex flex-col items-center gap-1 transition-opacity hover:opacity-80"
+          >
+            <ArrowUpRight className="w-6 h-6 text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]" strokeWidth={2.4} />
+            <span className="text-white text-[10px] font-semibold leading-none" style={{ textShadow: "0 1px 3px rgba(0,0,0,0.9)" }}>{t('discover.tickets', 'Tickets')}</span>
+          </button>
+        )}
 
         {/* CHAT / JOIN button */}
         <button
@@ -853,6 +872,16 @@ setLowRes(Math.max(videoWidth, videoHeight) < 600);
               Joining…
             </span>
           )}
+        </button>
+
+        {/* Share to a friend — below the CHAT / JOIN button */}
+        <button
+          type="button"
+          onClick={handleShare}
+          aria-label={t('plans.sharePlan', 'Share this plan')}
+          className="flex items-center justify-center p-1 transition-opacity hover:opacity-80"
+        >
+          <Send className="w-6 h-6 text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]" />
         </button>
 
         {/* Options menu — own plan only, replaces where a report flag would
@@ -1056,8 +1085,46 @@ export function PlanSwipeFeed({
   inline = false,
   onPlanDeleted,
   onPlanBackgroundChanged,
+  showDiscover = false,
+  onProposePlan,
+  autoDiscover = false,
+  onAutoDiscoverHandled,
 }: PlanSwipeFeedProps) {
   const { user } = useAuth();
+  const { t: tr } = useTranslation();
+  const discover = useDiscoverEvents(showDiscover, myCity);
+  const [interestsOpen, setInterestsOpen] = useState(false);
+  // Type filter for the "Find on the web" cards: null = the top picks; otherwise every saved event of that kind.
+  const [typeFilter, setTypeFilter] = useState<string | null>(null);
+  const topPicks = useMemo(() => discover.events.filter((e) => e.featured !== false), [discover.events]);
+  const typeCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const e of discover.events) m.set(e.category ?? "other", (m.get(e.category ?? "other") ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count }));
+  }, [discover.events]);
+  // Search over every saved event (top picks and the wider pool), by title, place, kind and description.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  useEffect(() => {
+    const id = setTimeout(() => setDebouncedQuery(query.trim()), 250);
+    return () => clearTimeout(id);
+  }, [query]);
+  const shownEvents = useMemo(() => {
+    // A kind chosen in the search panel shows every saved event of that kind; otherwise the top picks.
+    const base = typeFilter ? discover.events.filter((e) => (e.category ?? "other") === typeFilter) : (searchOpen && debouncedQuery ? discover.events : topPicks);
+    if (searchOpen && debouncedQuery) {
+      const fold = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      const words = fold(debouncedQuery).split(/\s+/).filter(Boolean);
+      return base.filter((e) => {
+        const hay = fold(`${e.title} ${e.venue ?? ""} ${e.address ?? ""} ${e.description ?? ""} ${tr(`discover.cat.${e.category ?? "other"}`, e.category ?? "")}`);
+        return words.every((w) => hay.includes(w));
+      });
+    }
+    return base;
+  }, [searchOpen, debouncedQuery, typeFilter, discover.events, topPicks, tr]);
+  // The filter belongs to the list it was chosen on: a new search or another city starts at the top picks again.
+  useEffect(() => { setTypeFilter(null); }, [myCity, discover.run?.ran_at]);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   /* Re-sort whenever plans or myCity changes so enriched data (e.g. promo_video_url)
@@ -1073,17 +1140,32 @@ export function PlanSwipeFeed({
      vice versa instead of dead-ending. Real indices in `looped` are offset by
      +1 because of the leading duplicate. Skipped when there's only one plan —
      looping a single card to itself is meaningless. */
-  const looped = useMemo(() => {
-    if (sorted.length <= 1) return sorted.map((plan) => ({ key: plan.id, plan }));
-    const head = sorted[sorted.length - 1];
-    const tail = sorted[0];
-    return [
-      { key: `${head.id}__loop-head`, plan: head },
-      ...sorted.map((plan) => ({ key: plan.id, plan })),
-      { key: `${tail.id}__loop-tail`, plan: tail },
-    ];
-  }, [sorted]);
-  const isLooping = looped.length > sorted.length;
+  type FeedItem =
+    | { key: string; kind: "plan"; plan: FeedPlan }
+    | { key: string; kind: "discover-cta" }
+    | { key: string; kind: "propose" }
+    | { key: string; kind: "discover-event"; event: import("@/hooks/useDiscoverEvents").DiscoveredEvent };
+  const itemId = (item: FeedItem) => (item.kind === "plan" ? item.plan.id : item.key.replace(/__loop-(head|tail)$/, ""));
+  const base = useMemo<FeedItem[]>(() => {
+    const items: FeedItem[] = sorted.map((plan) => ({ key: plan.id, kind: "plan", plan }));
+    if (showDiscover && sorted.length > 0) {
+      items.push({ key: "discover-cta", kind: "discover-cta" });
+      for (const event of shownEvents) items.push({ key: `discover-${event.id}`, kind: "discover-event", event });
+      // Only reached by scrolling through everything else.
+      if (onProposePlan) items.push({ key: "propose-plan", kind: "propose" });
+    }
+    return items;
+  }, [sorted, showDiscover, shownEvents, onProposePlan]);
+  const looped = useMemo<FeedItem[]>(() => {
+    if (base.length <= 1) return base;
+    // Scrolling back past the first card wraps to the last one, but never onto "Propose a plan": that card is
+    // only ever reached by scrolling forward through everything.
+    const last = base[base.length - 1];
+    const head = last.kind === "propose" ? base[base.length - 2] : last;
+    const tail = base[0];
+    return [{ ...head, key: `${head.key}__loop-head` }, ...base, { ...tail, key: `${tail.key}__loop-tail` }];
+  }, [base]);
+  const isLooping = looped.length > base.length;
   const realOffset = isLooping ? 1 : 0;
 
   /* Re-anchor on the same plan when the underlying list refreshes (e.g. right
@@ -1114,12 +1196,25 @@ export function PlanSwipeFeed({
       const clientHeight = el.clientHeight;
       if (!clientHeight) return;
       const idx = Math.round(el.scrollTop / clientHeight);
-      visiblePlanIdRef.current = loopedForTrackingRef.current[idx]?.plan.id ?? null;
+      const it = loopedForTrackingRef.current[idx];
+      visiblePlanIdRef.current = it ? itemId(it) : null;
     };
     track();
     el.addEventListener("scroll", track, { passive: true });
     return () => el.removeEventListener("scroll", track);
   }, []);
+
+  const goToDiscover = useCallback((kind: "discover-event" | "discover-cta") => {
+    requestAnimationFrame(() => {
+      const el = scrollRef.current;
+      const idx = loopedForTrackingRef.current.findIndex((it) => it.kind === kind);
+      if (el && el.clientHeight && idx >= 0) el.scrollTo({ top: idx * el.clientHeight });
+    });
+  }, []);
+  useEffect(() => {
+    if (searchOpen && (debouncedQuery || typeFilter)) goToDiscover("discover-event");
+  }, [searchOpen, debouncedQuery, typeFilter, goToDiscover]);
+  const closeSearch = () => { setSearchOpen(false); setQuery(""); setDebouncedQuery(""); setTypeFilter(null); goToDiscover("discover-cta"); };
 
   const loopedRef = useRef(looped);
   useEffect(() => {
@@ -1129,13 +1224,13 @@ export function PlanSwipeFeed({
     const el = scrollRef.current;
     const clientHeight = el?.clientHeight;
     if (!el || !clientHeight || !visiblePlanIdRef.current) return;
-    const newIdx = looped.findIndex((item) => item.plan.id === visiblePlanIdRef.current);
+    const newIdx = looped.findIndex((item) => itemId(item) === visiblePlanIdRef.current);
     if (newIdx === -1) return;
     const oldIdx = Math.round(el.scrollTop / clientHeight);
     // Only the real card that occupied `oldIdx` in the previous array moved —
     // re-anchor only if its position actually changed, so this never fights
     // an in-progress swipe gesture for a case where nothing shifted.
-    if (prevLooped[oldIdx]?.plan.id === visiblePlanIdRef.current && oldIdx === newIdx) return;
+    if ((prevLooped[oldIdx] ? itemId(prevLooped[oldIdx]) : null) === visiblePlanIdRef.current && oldIdx === newIdx) return;
     el.scrollTop = newIdx * clientHeight;
   }, [looped]);
 
@@ -1162,14 +1257,20 @@ export function PlanSwipeFeed({
     if (!el) return;
     const startTarget = resolvedStart + realOffset;
     // Use requestAnimationFrame so the DOM is fully painted before we scroll
-    const id = requestAnimationFrame(() => {
+    // The feed can mount before it has a height (clientHeight 0), which used to leave it on the wrap-around copy at
+    // the very top; wait until it has laid out before placing it.
+    let id = 0;
+    let tries = 0;
+    const place = () => {
+      if (!el.clientHeight && tries++ < 40) { id = requestAnimationFrame(place); return; }
       if (startTarget !== 0) {
         el.scrollTop = startTarget * el.clientHeight;
       }
       const prev = el.scrollTop;
       el.scrollTop = prev + 1;
       el.scrollTop = prev;
-    });
+    };
+    id = requestAnimationFrame(place);
     return () => cancelAnimationFrame(id);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1202,7 +1303,9 @@ export function PlanSwipeFeed({
         const currentIndex = Math.round(el.scrollTop / clientHeight);
         if (currentIndex === 0) {
           // Landed on the loop-head clone (visually = last plan) — jump to the real last plan.
-          el.scrollTop = (lastIndex - 1) * clientHeight;
+          const headKey = loopedForTrackingRef.current[0]?.key.replace(/__loop-head$/, "");
+          const target = loopedForTrackingRef.current.findIndex((it, i) => i > 0 && it.key === headKey);
+          el.scrollTop = (target > 0 ? target : lastIndex - 1) * clientHeight;
           requestAnimationFrame(wake);
         } else if (currentIndex === lastIndex) {
           // Landed on the loop-tail clone (visually = first plan) — jump to the real first plan.
@@ -1217,6 +1320,42 @@ export function PlanSwipeFeed({
       clearTimeout(settleTimer);
     };
   }, [isLooping, looped.length]);
+
+  /* Arrived from Home's globe: scroll to the "Find on the web" card and start the search there. The plans list is
+     still settling right after arriving (it refetches and re-sorts, and this feed wraps round at its ends), which
+     used to push the scroll position onto the wrong card. So for a couple of seconds the feed is held on the
+     globe card, unless the person touches it first. */
+  const autoDiscoverStarted = useRef(false);
+  const pinTimers = useRef<{ iv?: ReturnType<typeof setInterval>; stop?: ReturnType<typeof setTimeout> }>({});
+  useEffect(() => {
+    if (!autoDiscover || !showDiscover || autoDiscoverStarted.current) return;
+    const el = scrollRef.current;
+    if (!el || !el.clientHeight || !myCity || !looped.some((item) => item.kind === "discover-cta")) return;
+    autoDiscoverStarted.current = true;
+    let touched = false;
+    const touch = () => { touched = true; };
+    el.addEventListener("touchstart", touch, { passive: true });
+    el.addEventListener("wheel", touch, { passive: true });
+    const pin = () => {
+      if (touched) return;
+      const idx = loopedForTrackingRef.current.findIndex((item) => item.kind === "discover-cta");
+      if (idx < 0 || !el.clientHeight) return;
+      const target = idx * el.clientHeight;
+      if (Math.abs(el.scrollTop - target) > 2) el.scrollTop = target;
+      visiblePlanIdRef.current = "discover-cta";
+    };
+    pin();
+    pinTimers.current.iv = setInterval(pin, 100);
+    pinTimers.current.stop = setTimeout(() => {
+      clearInterval(pinTimers.current.iv);
+      el.removeEventListener("touchstart", touch);
+      el.removeEventListener("wheel", touch);
+    }, 2500);
+    void discover.search();
+    onAutoDiscoverHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoDiscover, showDiscover, looped, myCity]);
+  useEffect(() => () => { clearInterval(pinTimers.current.iv); clearTimeout(pinTimers.current.stop); }, []);
 
   const handleViewProfile = useCallback(
     (plan: FeedPlan) => {
@@ -1247,13 +1386,91 @@ export function PlanSwipeFeed({
           </button>
         )}
 
+        {/* Search the saved "Find on the web" events. Floats at the top right of the feed (it does not scroll with the cards) whenever that list exists. */}
+        {showDiscover && discover.events.length > 0 && !searchOpen && (
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            aria-label={tr("discover.searchLabel", "Search events")}
+            className="absolute right-3 z-20 w-11 h-11 flex items-center justify-center text-black active:scale-90 transition-transform"
+            style={{ top: inline ? "0.5rem" : "calc(env(safe-area-inset-top, 0px) + 4rem)", filter: "drop-shadow(0 0 3px rgba(255,255,255,0.95))" }}
+          >
+            <Search className="w-7 h-7" strokeWidth={2.6} />
+          </button>
+        )}
+        {searchOpen && (
+          <div className="absolute inset-x-4 z-30" style={{ top: inline ? "0.75rem" : "calc(env(safe-area-inset-top, 0px) + 0.75rem)" }}>
+            <div className="flex items-center gap-2 rounded-full bg-white shadow-xl px-4 h-11">
+              <Search className="w-4 h-4 text-gray-500 flex-shrink-0" />
+              <input
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={tr("discover.searchPlaceholder", "Search events, places, kinds")}
+                enterKeyHint="search"
+                className="flex-1 min-w-0 bg-transparent outline-none text-sm text-gray-900 placeholder:text-gray-400"
+              />
+              <button type="button" onClick={closeSearch} aria-label={tr("discover.searchClose", "Close search")} className="flex-shrink-0 text-gray-500">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {typeCounts.length >= 2 && (
+              <div className="mt-3 flex flex-wrap justify-center gap-2">
+                {[{ name: null as string | null }, ...typeCounts].map((c) => {
+                  const active = (c.name ?? null) === typeFilter;
+                  return (
+                    <button
+                      key={c.name ?? "all"}
+                      type="button"
+                      onClick={() => setTypeFilter(c.name)}
+                      className={`px-3 py-1.5 rounded-full text-xs font-semibold shadow-md active:scale-95 transition-transform ${active ? "bg-black text-white" : "bg-white text-gray-900"}`}
+                    >
+                      {c.name ? `${CATEGORY_EMOJI[c.name] ?? "✨"} ${tr(`discover.cat.${c.name}`, c.name)}` : tr("discover.cat.all", "All")}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {debouncedQuery && (
+              <p className="mt-2 text-center text-xs font-semibold text-white drop-shadow">
+                {shownEvents.length > 0
+                  ? tr("discover.searchCount", "{{count}} events found", { count: shownEvents.length })
+                  : tr("discover.searchNone", "No events match. Try another word")}
+              </p>
+            )}
+          </div>
+        )}
+
         {/* Snap scroll container */}
         <div
           ref={scrollRef}
           className="w-full h-full overflow-y-scroll"
           style={{ scrollSnapType: "y mandatory" }}
         >
-          {looped.map(({ key, plan }) => (
+          {looped.map((item) => {
+            if (item.kind === "discover-cta") {
+              return (
+                <DiscoverCtaCard
+                  key={item.key}
+                  inline={inline}
+                  city={myCity}
+                  state={discover.state}
+                  run={discover.run}
+                  count={topPicks.length}
+                  typeFilter={typeFilter}
+                  onSearch={() => void discover.search()}
+                  onUpdateInterests={() => setInterestsOpen(true)}
+                />
+              );
+            }
+            if (item.kind === "propose") {
+              return <ProposePlanCard key={item.key} inline={inline} onPropose={() => onProposePlan?.()} />;
+            }
+            if (item.kind === "discover-event") {
+              return <DiscoverEventCard key={item.key} event={item.event} inline={inline} onEnterChat={(plan) => onEnterChat(plan)} />;
+            }
+            const { key, plan } = item;
+            return (
             <FeedCard
               key={key}
               plan={plan}
@@ -1269,9 +1486,13 @@ export function PlanSwipeFeed({
               onPlanDeleted={onPlanDeleted}
               onPlanBackgroundChanged={onPlanBackgroundChanged}
             />
-          ))}
+            );
+          })}
         </div>
       </div>
+      {showDiscover && (
+        <DiscoverInterestsSheet open={interestsOpen} onOpenChange={setInterestsOpen} onSaved={() => void discover.search(true)} />
+      )}
     </>
   );
 }

@@ -45,3 +45,6 @@ supabase/.temp/
 vite.config.ts.timestamp-*.mjs
 
 .env.cj
+
+# graphify knowledge graph (rebuilt with `graphify update .`)
+graphify-out/

@@ -29,6 +29,10 @@ import { PremiumDialog } from "@/components/PremiumDialog";
 import { LoadingSpinner } from "../LoadingSpinner";
 import { getActivityEmoji, getActivityLabel } from "@/data/activityTypes";
 import { useTranslation } from "react-i18next";
+import { useQuery } from "@tanstack/react-query";
+import { Browser } from "@capacitor/browser";
+import { Capacitor } from "@capacitor/core";
+import { AlertTriangle } from "lucide-react";
 import { useChatFloating } from "@/hooks/useChatFloating";
 import { useStickToBottom } from "@/hooks/useStickToBottom";
 import { useCollapseHeaderWhileTyping } from "@/hooks/useCollapseHeaderWhileTyping";
@@ -87,6 +91,17 @@ export function PlanGroupChatView({
   attendeeCount = 0,
 }: PlanGroupChatViewProps) {
   const { t } = useTranslation();
+  // A plan made from an event found on the web (Meetup, Luma, Eventbrite…) is not ours: this chat does not get anyone in.
+  const { data: webInfo } = useQuery({
+    queryKey: ["web-event-chat", activity.id],
+    enabled: /^[0-9a-f-]{36}$/i.test(activity.id),
+    staleTime: 10 * 60 * 1000,
+    queryFn: async () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data } = await (supabase as any).from("user_activities").select("is_web_event, external_url").eq("id", activity.id).maybeSingle();
+      return { web: !!data?.is_web_event, url: (data?.external_url as string | null) ?? null };
+    },
+  });
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState<PlanMessage[]>([]);
   const [isSending, setIsSending] = useState(false);
@@ -829,6 +844,26 @@ export function PlanGroupChatView({
       {/* ── CHAT MESSAGES — floats and bounces until tapped, which pins it in
            place and reveals who sent it + when. Scroll up for the rest of
            the conversation, still floating higher up in the tank. ── */}
+      {webInfo?.web && (
+        <div className="relative z-20 mx-3 mt-2 shrink-0 rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-900">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <div className="min-w-0 flex-1 text-xs leading-snug">
+              <p>{t("chat.webEventNotice", "Joining this group chat does not guarantee access to the event. If the event needs an official ticket or a guest list, check the event's official link.")}</p>
+              {webInfo.url && (
+                <button
+                  type="button"
+                  onClick={() => { if (Capacitor.isNativePlatform()) void Browser.open({ url: webInfo.url! }); else window.open(webInfo.url!, "_blank", "noopener,noreferrer"); }}
+                  className="mt-1.5 font-semibold underline"
+                >
+                  {t("chat.webEventLink", "Open the official event page")}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="relative flex-1 min-h-0 overflow-x-hidden overflow-y-auto px-4 pb-24 pt-2" ref={chatTankRef}>
         {messages.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-muted-foreground/50">

@@ -32,6 +32,7 @@ import { useVenueContext } from "@/contexts/VenueContext";
 import { SHAKE_CITIES, getDistanceFromLatLng } from "@/data/cities";
 import { normalizeCity } from "@/hooks/useDatabaseVenues";
 import { Trash2 } from "lucide-react";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { captureVideoFrame } from "@/lib/captureVideoFrame";
@@ -563,6 +564,8 @@ export default function ProposePlanPage() {
     el.style.height = `${Math.min(el.scrollHeight, MAX_DESCRIPTION_TEXTAREA_PX)}px`;
   }, []);
 
+  const currentStepNameRef = useRef(currentStepName);
+  currentStepNameRef.current = currentStepName;
   // Auto-focus input on step change + scroll to bottom
   useEffect(() => {
     if (currentStepName === "name") nameInputRef.current?.focus();
@@ -576,10 +579,12 @@ export default function ProposePlanPage() {
     // settle on a taller composer (e.g. a step with a multi-line bot
     // question) before measuring scrollHeight, otherwise the scroll lands
     // short and the tail end of a longer question sits under the composer.
+    // The confirm ("preview") step is the exception: its picture/video card is taller than the screen, so
+    // scrolling to the bottom cut the top of the picture off under the header. It starts at the top.
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         if (scrollAreaRef.current) {
-          scrollAreaRef.current.scrollTop = scrollAreaRef.current.scrollHeight;
+          scrollAreaRef.current.scrollTop = currentStepName === "preview" ? 0 : scrollAreaRef.current.scrollHeight;
         }
       });
     });
@@ -597,9 +602,9 @@ export default function ProposePlanPage() {
     const update = () => {
       const offset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
       setKeyboardOffset(offset);
-      // Keep chat history scrolled to bottom when keyboard opens/closes
+      // Keep chat history scrolled to bottom when keyboard opens/closes (not on the confirm step, which stays at the top)
       requestAnimationFrame(() => {
-        if (scrollAreaRef.current) {
+        if (scrollAreaRef.current && currentStepNameRef.current !== "preview") {
           scrollAreaRef.current.scrollTop = scrollAreaRef.current.scrollHeight;
         }
       });
@@ -678,17 +683,9 @@ export default function ProposePlanPage() {
 
     let cancelled = false;
     (async () => {
-      // Only ask permission for permission's sake when we don't already know
-      // the answer. If the browser already granted camera access (a prior
-      // visit, or the native app's own permission), calling getUserMedia
-      // resolves silently with no OS dialog — so go straight to the live
-      // camera instead of making the user tap through an extra "Add a video
-      // or photo?" step first. If it's already denied, or we genuinely don't
-      // know yet (Safari has no camera entry in the Permissions API), land
-      // on that same prompt instead of firing getUserMedia unconditionally —
-      // that's still the real OS permission dialog, and asking for it the
-      // instant this step is reached (even for someone who never intends to
-      // add media) is bad UX, and turns an unexplained "no" into a dead end.
+      // Straight to the live camera, no "Add a video or photo?" step first. If access was already granted this is
+      // silent; the first time, iOS shows its own camera/mic dialog right here. If it is denied, the camera box
+      // shows the usual "Camera access needed" message with Skip and Upload still available.
       try {
         const status = await navigator.permissions?.query({ name: "camera" as PermissionName });
         if (cancelled) return;
@@ -699,7 +696,7 @@ export default function ProposePlanPage() {
       } catch {
         // "camera" isn't a recognized permission name in this browser — fall through.
       }
-      if (!cancelled) setCameraMode("prompt");
+      if (!cancelled) void startCamera();
     })();
 
     return () => {
@@ -2915,6 +2912,28 @@ export default function ProposePlanPage() {
     }
   };
 
+  // Asked only when something worth keeping was written: a description.
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+  // One-tap cancel for a plan being created: drops the draft (and any recorded video) and leaves the flow.
+  // Not shown when editing an existing plan, where a bin could read as "delete this plan".
+  const renderDiscardButton = (className: string, asSpan = false) => {
+    if (isEditMode) return null;
+    const props = {
+      "aria-label": t("createPlan.discardPlan", "Discard this plan"),
+      className: cn("w-10 h-10 rounded-full bg-black/45 text-white flex items-center justify-center active:scale-95 transition-transform shadow-md", className),
+      style: { backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" } as React.CSSProperties,
+      onClick: (e: React.MouseEvent) => {
+        e.stopPropagation();
+        if (isLoading) return;
+        if (planDescription.trim()) setDiscardConfirmOpen(true);
+        else handleExitFlow();
+      },
+    };
+    return asSpan
+      ? <span role="button" {...props}><Trash2 className="w-5 h-5" /></span>
+      : <button type="button" {...props}><Trash2 className="w-5 h-5" /></button>;
+  };
+
   const renderPreviewCard = () => {
     return (
           <div>
@@ -2944,6 +2963,7 @@ export default function ProposePlanPage() {
                   <div className="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/40 flex items-center justify-center pointer-events-none">
                     <Play className="w-3.5 h-3.5 text-white fill-white ml-0.5" />
                   </div>
+                  {renderDiscardButton("absolute bottom-3 right-4", true)}
                 </button>
 
                 {/* Text card below video — same style as no-video branch */}
@@ -2987,6 +3007,7 @@ export default function ProposePlanPage() {
                     alt="Plan photo"
                     className="absolute inset-0 w-full h-full object-cover"
                   />
+                  {renderDiscardButton("absolute bottom-3 right-4")}
                 </div>
 
                 {/* Text card below photo — same style as no-media branch */}
@@ -3059,6 +3080,7 @@ export default function ProposePlanPage() {
                         )}
                       </p>
                     </div>
+                    {renderDiscardButton("shrink-0 bg-black/10 text-foreground/70 shadow-none")}
                   </div>
                 </div>
               </>
@@ -3374,7 +3396,8 @@ export default function ProposePlanPage() {
           </div>
         </div>
       ) : (
-        <div className="flex-1 flex flex-col overflow-hidden">
+        <div className="flex-1 flex flex-col overflow-hidden relative">
+          {currentStepName !== "preview" && renderDiscardButton("absolute top-3 right-5 z-30")}
           {/* Back button — web only (native has sticky header); same flush
               top-left position for every step, preview included — it used
               to render its own indented copy inside the centered content
@@ -3463,15 +3486,20 @@ export default function ProposePlanPage() {
                                 className="w-16 h-20 rounded-xl object-cover shrink-0"
                               />
                             )}
-                            {/* Post this video/photo on its own — only while nothing has been typed; once they
-                                start writing, the bottom send button carries on with the questions instead. */}
-                            {stepsBack === 1 && currentStepName === "name" && !isEditMode && !planText.trim() && (
+                            {/* Post right from here. On the first question (nothing typed yet) it posts the video/photo on its
+                                own; once the date and time are answered it posts the plan as answered so far. In between, the
+                                bottom send button carries on with the questions. */}
+                            {!isEditMode && ((stepsBack === 1 && currentStepName === "name" && !planText.trim()) || (steps.indexOf("time") >= 0 && currentStep > steps.indexOf("time") && isValid)) && (
                               <span
                                 role="button"
                                 aria-label={t("createPlan.postLikeThis")}
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  if (!isLoading) void handleQuickPost();
+                                  if (isLoading) return;
+                                  // Past the date/time questions: post the plan with what has been answered so far
+                                  // (the rest keep their defaults); on the first question there is only the video.
+                                  if (!planText.trim()) void handleQuickPost();
+                                  else void handleCreate();
                                 }}
                                 className="w-11 h-11 rounded-full bg-black text-white ring-2 ring-white/80 flex items-center justify-center shrink-0 shadow-md active:scale-95 transition-transform"
                               >
@@ -3582,6 +3610,20 @@ export default function ProposePlanPage() {
         onOpenChange={setShowIDVerification}
         onVerificationComplete={() => {}}
       />
+
+      {/* "Discard this plan?" — only asked when a description was written (see renderDiscardButton) */}
+      <AlertDialog open={discardConfirmOpen} onOpenChange={setDiscardConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("createPlan.discardConfirmTitle", "Discard this plan?")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("createPlan.discardConfirmBody", "You wrote a description. If you discard the plan, it is gone.")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("createPlan.discardKeep", "Keep editing")}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { setDiscardConfirmOpen(false); handleExitFlow(); }}>{t("createPlan.discardYes", "Discard")}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Promo video fullscreen overlay — z-50, above the composer bar (z-20) */}
       {videoFullscreen && promoVideoUrl && (
