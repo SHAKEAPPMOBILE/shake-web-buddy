@@ -13,6 +13,8 @@ export interface ParsedEvent {
   lng: number | null;
   url: string | null;
   image: string | null;
+  /** Set when each event is in its own city (a tour); otherwise the person's city applies. */
+  city?: string | null;
 }
 
 export interface ParseOptions {

@@ -68,6 +68,28 @@ serve(async (req) => {
       });
     }
 
+    // SHAKE Alerts (monthly subscription, first month free). Recorded on its own and never touches Premium.
+    const ALERTS_PRODUCT_ID = "shake_alerts_monthly";
+    if (event.event?.product_id === ALERTS_PRODUCT_ID) {
+      const alertsClient = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", { auth: { persistSession: false } });
+      const expiresMs = Number(event.event?.expiration_at_ms);
+      const expiresAt = Number.isFinite(expiresMs) && expiresMs > 0 ? new Date(expiresMs).toISOString() : null;
+      const refund = eventType === "CANCELLATION" && event.event?.cancellation_reason === "CUSTOMER_SUPPORT";
+      let active: boolean | null = null;
+      if (["INITIAL_PURCHASE", "RENEWAL", "UNCANCELLATION", "PRODUCT_CHANGE"].includes(eventType)) active = true; // includes the free trial
+      else if (eventType === "EXPIRATION" || refund) active = false;
+      // CANCELLATION (auto-renew off) keeps access until the paid period ends; EXPIRATION then fires.
+      if (active !== null) {
+        const row: Record<string, unknown> = { user_id: appUserId, active, product_id: ALERTS_PRODUCT_ID, period_type: event.event?.period_type ?? null, updated_at: new Date().toISOString() };
+        if (expiresAt) row.expires_at = expiresAt;
+        const { error } = await alertsClient.from("alert_subscriptions").upsert(row, { onConflict: "user_id" });
+        logStep(error ? "ERROR saving alerts subscription" : "Alerts subscription updated", { eventType, active, expiresAt, error: error?.message });
+      } else {
+        logStep("Alerts event with no status change", { eventType });
+      }
+      return new Response(JSON.stringify({ received: true }), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 200 });
+    }
+
     // The app's entitlement identifier is "Premium" — exact, case-sensitive,
     // matching the RevenueCat dashboard and the client PREMIUM_ENTITLEMENT_ID
     // constant in src/lib/revenuecat.ts. Legacy identifiers ("superhuman",

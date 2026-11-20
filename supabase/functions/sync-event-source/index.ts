@@ -16,7 +16,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
 const MAX_BYTES = 2_000_000;
-const MAX_EVENTS = 40;
+const MAX_EVENTS = 60;
 const HORIZON_DAYS = 180;
 const MAX_SOURCES_PER_USER = 5;
 const RESYNC_COOLDOWN_MS = 60_000;
@@ -90,7 +90,62 @@ async function safeFetch(url: string): Promise<{ text: string; contentType: stri
   throw new SyncError("unreachable", "Too many redirects");
 }
 
+/** A band's tour page often embeds the Seated widget; its dates come from Seated's public tour feed, not the page. */
+async function seatedEvents(html: string, now: Date): Promise<ParsedEvent[]> {
+  const id = html.match(/data-artist-id="([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/i)?.[1];
+  if (!id || !/widget\.seated\.com/i.test(html)) return [];
+  try {
+    const res = await safeFetch(`https://cdn.seated.com/api/tour/${id}?include=tour-events`);
+    const d = JSON.parse(res.text);
+    const artist = String(d?.data?.attributes?.name ?? "").trim();
+    const image = typeof d?.data?.attributes?.["image-url"] === "string" ? d.data.attributes["image-url"] : null;
+    const horizon = now.getTime() + 400 * 86400_000;
+    const out: ParsedEvent[] = [];
+    for (const it of (d?.included ?? []) as { id?: string; type?: string; attributes?: Record<string, unknown> }[]) {
+      if (it?.type !== "tour-events" || !it.id || !it.attributes) continue;
+      const a = it.attributes;
+      const start = new Date(String(a["starts-at"] ?? ""));
+      if (isNaN(start.getTime()) || start.getTime() < now.getTime() || start.getTime() > horizon) continue;
+      const venue = typeof a["venue-name"] === "string" ? a["venue-name"].trim() : "";
+      const address = typeof a["formatted-address"] === "string" ? a["formatted-address"].trim() : "";
+      const bits = [a["is-sold-out"] ? "Sold out" : "", ].filter(Boolean);
+      out.push({
+        uid: `seated:${it.id}`,
+        title: [artist, venue].filter(Boolean).join(" · ") || "Concert",
+        start, end: null,
+        description: bits.join(" "),
+        venue: venue || null, address: address || null, lat: null, lng: null,
+        city: address ? address.split(",")[0].trim() : null,
+        url: `https://link.seated.com/${it.id}`, image,
+      });
+    }
+    return out;
+  } catch { return []; }
+}
+
 const looksLikeIcs = (text: string, contentType: string) => /text\/calendar/i.test(contentType) || text.trimStart().startsWith("BEGIN:VCALENDAR");
+
+/** Links in the page's own menu that probably lead to the dates: Tour, Events, Shows, Tickets, Calendar… (same site only). */
+function findEventPages(html: string, baseUrl: string): string[] {
+  const WORDS = /\b(tour|tours|events?|shows?|concerts?|gigs?|live|tickets?|calendar|calendario|agenda|dates|fechas|conciertos|eventos|konzerte|veranstaltungen|termine|programm|programa|calendrier|spectacles|concerti|eventi|agenda|upcoming|schedule|lineup)\b/i;
+  const base = new URL(baseUrl);
+  const found = new Map<string, number>();
+  for (const m of html.matchAll(/<a\b[^>]*\bhref="([^"#]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
+    let u: URL;
+    try { u = new URL(m[1].replace(/&amp;/g, "&"), base); } catch { continue; }
+    if (u.protocol !== "https:" || u.hostname.replace(/^www\./, "") !== base.hostname.replace(/^www\./, "")) continue;
+    if (/\.(pdf|jpe?g|png|gif|webp|svg|zip|mp3|mp4)$/i.test(u.pathname)) continue;
+    if (u.pathname === "/" || u.pathname === base.pathname) continue;
+    const label = m[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    const hay = `${decodeURIComponent(u.pathname).replace(/[-_/]/g, " ")} ${label.length <= 40 ? label : ""}`;
+    if (!WORDS.test(hay)) continue;
+    u.hash = "";
+    const key = u.toString();
+    // The shortest, plainest menu entries ("Tour", "Events") first.
+    found.set(key, Math.min(found.get(key) ?? 99, u.pathname.split("/").filter(Boolean).length));
+  }
+  return [...found.entries()].sort((a, b) => a[1] - b[1]).map(([u]) => u).slice(0, 5);
+}
 
 async function loadEvents(url: string, tz: string): Promise<{ events: ParsedEvent[]; kind: "ics" | "jsonld"; pageUrl: string }> {
   const opts = { tz, now: new Date(), horizonDays: HORIZON_DAYS };
@@ -101,7 +156,26 @@ async function loadEvents(url: string, tz: string): Promise<{ events: ParsedEven
   const fromPage = parseJsonLd(first.text, first.finalUrl, opts);
   if (fromPage.length > 0) return { events: fromPage, kind: "jsonld", pageUrl: first.finalUrl };
 
-  // No structured data on the page: look for a calendar file the site offers.
+  const seated = await seatedEvents(first.text, opts.now);
+  if (seated.length > 0) return { events: seated, kind: "jsonld", pageUrl: first.finalUrl };
+
+  // Nothing on this page itself (a home page, say): follow the menu to its Tour / Events / Shows page.
+  for (const page of findEventPages(first.text, first.finalUrl)) {
+    try {
+      const res = await safeFetch(page);
+      if (looksLikeIcs(res.text, res.contentType)) {
+        const events = parseIcs(res.text, opts);
+        if (events.length > 0) return { events, kind: "ics", pageUrl: res.finalUrl };
+        continue;
+      }
+      const events = parseJsonLd(res.text, res.finalUrl, opts);
+      if (events.length > 0) return { events, kind: "jsonld", pageUrl: res.finalUrl };
+      const fromSeated = await seatedEvents(res.text, opts.now);
+      if (fromSeated.length > 0) return { events: fromSeated, kind: "jsonld", pageUrl: res.finalUrl };
+    } catch { /* try the next one */ }
+  }
+
+  // Still nothing: look for a calendar file the site offers.
   const origin = new URL(first.finalUrl).origin;
   const candidates = [...findCalendarLinks(first.text, first.finalUrl), ...PROBE_PATHS.map((p) => origin + p)];
   for (const candidate of Array.from(new Set(candidates)).slice(0, 6)) {
@@ -119,58 +193,28 @@ async function loadEvents(url: string, tz: string): Promise<{ events: ParsedEven
 
 interface SourceRow { id: string; user_id: string; url: string; city: string | null; tz: string | null }
 
-// deno-lint-ignore no-explicit-any
-async function syncSource(supabase: any, source: SourceRow, dryRun = false) {
-  const tz = isValidTz(source.tz) ? source.tz! : "UTC";
-  if (!source.city && !dryRun) throw new SyncError("city_required");
-  const { events, kind, pageUrl } = await loadEvents(source.url, tz);
+/** Dry run: what a page would give, nothing written (service role only). */
+async function dryRun(url: string, tz: string) {
+  const { events, kind } = await loadEvents(url, isValidTz(tz) ? tz : "UTC");
   const list = events.sort((a, b) => a.start.getTime() - b.start.getTime()).slice(0, MAX_EVENTS);
-
-  if (dryRun) {
-    return { kind, found: list.length, events: list.map((e) => ({ uid: e.uid, title: e.title, start: e.start.toISOString(), venue: e.venue, address: e.address, url: e.url, image: e.image })) };
-  }
-  if (list.length === 0) {
-    await supabase.from("plan_sources").update({ last_synced_at: new Date().toISOString(), last_status: "no_events", last_count: 0 }).eq("id", source.id);
-    throw new SyncError("no_events");
-  }
-
-  const httpsOr = (u: string | null) => (u && /^https:\/\//i.test(u) ? u : null);
-  const rows = list.map((e) => ({
-    user_id: source.user_id,
-    source_id: source.id,
-    external_uid: e.uid.slice(0, 300),
-    external_url: httpsOr(e.url) ?? httpsOr(pageUrl) ?? source.url,
-    activity_type: "general",
-    city: source.city,
-    scheduled_for: e.start.toISOString(),
-    note: e.title,
-    description: e.description || null,
-    venue_name: e.venue,
-    venue_address: e.address,
-    venue_lat: e.lat,
-    venue_lng: e.lng,
-    promo_image_url: httpsOr(e.image),
-    audience: "everyone",
-    is_active: true,
-    is_quick_post: false,
-    requires_ticket: false,
-  }));
-
-  const { data: existing } = await supabase.from("user_activities").select("external_uid").eq("source_id", source.id);
-  const known = new Set<string>((existing ?? []).map((r: { external_uid: string }) => r.external_uid));
-  const { error } = await supabase.from("user_activities").upsert(rows, { onConflict: "source_id,external_uid" });
-  if (error) { console.error("[sync-event-source] upsert failed:", error); throw new SyncError("save_failed"); }
-
-  // Upcoming events that vanished from the site are cancelled here too.
-  const keep = rows.map((r) => r.external_uid);
-  const { data: gone } = await supabase.from("user_activities").delete()
-    .eq("source_id", source.id).gt("scheduled_for", new Date().toISOString())
-    .not("external_uid", "in", `(${keep.map((k) => `"${k.replace(/"/g, '\\"')}"`).join(",")})`).select("id");
-
-  const imported = rows.filter((r) => !known.has(r.external_uid)).length;
-  await supabase.from("plan_sources").update({ kind, last_synced_at: new Date().toISOString(), last_status: "ok", last_count: rows.length }).eq("id", source.id);
-  return { kind, imported, updated: rows.length - imported, removed: gone?.length ?? 0, titles: list.slice(0, 3).map((e) => e.title), total: rows.length };
+  return { kind, found: list.length, events: list.map((e) => ({ uid: e.uid, title: e.title, start: e.start.toISOString(), venue: e.venue, address: e.address, city: e.city ?? null, url: e.url, image: e.image })) };
 }
+
+/** The daily job: it never adds or changes what the person approved; it only removes upcoming events the site no longer lists. */
+// deno-lint-ignore no-explicit-any
+async function pruneSource(supabase: any, source: SourceRow) {
+  const tz = isValidTz(source.tz) ? source.tz! : "UTC";
+  const { events } = await loadEvents(source.url, tz);
+  if (events.length === 0) { await supabase.from("plan_sources").update({ last_synced_at: new Date().toISOString(), last_status: "no_events" }).eq("id", source.id); return; }
+  const keep = events.map((e) => e.uid.slice(0, 300));
+  await supabase.from("user_activities").delete()
+    .eq("source_id", source.id).gt("scheduled_for", new Date().toISOString())
+    .not("external_uid", "in", `(${keep.map((k) => `"${k.replace(/"/g, '\\"')}"`).join(",")})`);
+  await supabase.from("plan_sources").update({ last_synced_at: new Date().toISOString(), last_status: "ok" }).eq("id", source.id);
+}
+
+const httpsOr = (u: unknown) => (typeof u === "string" && /^https:\/\/[^\s]+$/i.test(u) && u.length <= 1000 ? u : null);
+const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
@@ -187,7 +231,7 @@ serve(async (req) => {
       const { data: sources } = await supabase.from("plan_sources").select("id, user_id, url, city, tz").eq("active", true).limit(200);
       let ok = 0, failed = 0;
       for (const s of sources ?? []) {
-        try { await syncSource(supabase, s as SourceRow); ok++; } catch (e) { failed++; console.warn("[sync-event-source] daily sync failed", s.id, (e as Error).message); }
+        try { await pruneSource(supabase, s as SourceRow); ok++; } catch (e) { failed++; console.warn("[sync-event-source] daily sync failed", s.id, (e as Error).message); }
         await new Promise((r) => setTimeout(r, 400));
       }
       return json({ ok: true, synced: ok, failed });
@@ -209,45 +253,96 @@ serve(async (req) => {
       try { const parsed = new URL(u); if (parsed.protocol === "http:") parsed.protocol = "https:"; return parsed.toString(); } catch { throw new SyncError("bad_url"); }
     };
 
-    // Dry run (service role only): show what would be imported.
+    // Dry run (service role only): show what would be found.
     if (isService && body?.dry_run) {
-      const result = await syncSource(supabase, { id: "dry", user_id: userId, url: normalize(body.url), city: body.city ?? "Dry run", tz: body.tz ?? "UTC" }, true);
-      return json({ ok: true, dry_run: true, ...result });
+      return json({ ok: true, dry_run: true, ...(await dryRun(normalize(body.url), body.tz ?? "UTC")) });
     }
 
-    let source: SourceRow;
-    if (body?.source_id) {
-      const { data } = await supabase.from("plan_sources").select("id, user_id, url, city, tz, last_synced_at").eq("id", body.source_id).eq("user_id", userId).maybeSingle();
-      if (!data) return json({ ok: false, error: "not_found" }, 404);
-      if (data.last_synced_at && Date.now() - new Date(data.last_synced_at).getTime() < RESYNC_COOLDOWN_MS) return json({ ok: false, error: "too_soon" });
-      source = data as SourceRow;
-    } else {
+    // Step 1 — preview: read the page and return what it lists. Nothing is saved.
+    if (body?.preview) {
+      let url: string, tz: string;
+      let sourceId: string | null = null;
+      if (body?.source_id) {
+        const { data } = await supabase.from("plan_sources").select("id, url, tz").eq("id", body.source_id).eq("user_id", userId).maybeSingle();
+        if (!data) return json({ ok: false, error: "not_found" }, 404);
+        url = data.url; tz = isValidTz(data.tz) ? data.tz : "UTC"; sourceId = data.id;
+      } else {
+        url = normalize(body?.url);
+        tz = isValidTz(body?.tz) ? body.tz : "UTC";
+        const { data: mine } = await supabase.from("plan_sources").select("id").eq("user_id", userId).eq("url", url).maybeSingle();
+        sourceId = mine?.id ?? null;
+      }
+      await assertPublicHost(new URL(url));
+      const { events, kind, pageUrl } = await loadEvents(url, tz);
+      const list = events.sort((a, b) => a.start.getTime() - b.start.getTime()).slice(0, MAX_EVENTS);
+      if (list.length === 0) return json({ ok: false, error: "no_events" });
+      let known = new Set<string>();
+      if (sourceId) {
+        const { data: have } = await supabase.from("user_activities").select("external_uid").eq("source_id", sourceId);
+        known = new Set((have ?? []).map((r: { external_uid: string }) => r.external_uid));
+      }
+      return json({
+        ok: true, kind, url, page_url: pageUrl,
+        events: list.map((e) => ({
+          uid: e.uid.slice(0, 300), title: e.title, start: e.start.toISOString(), venue: e.venue, address: e.address, city: e.city ?? null,
+          lat: e.lat, lng: e.lng, url: httpsOr(e.url) ?? httpsOr(pageUrl) ?? url, image: httpsOr(e.image), description: e.description || "",
+          already_on_shake: known.has(e.uid.slice(0, 300)),
+        })),
+      });
+    }
+
+    // Step 2 — publish only what the person approved (with their edits).
+    if (body?.publish) {
       const url = normalize(body?.url);
-      const city = typeof body?.city === "string" ? body.city.trim().slice(0, 80) : "";
+      const city = text(body?.city, 80);
       const tz = isValidTz(body?.tz) ? body.tz : "UTC";
       if (!city) return json({ ok: false, error: "city_required" });
+      const picked = Array.isArray(body?.events) ? body.events.slice(0, MAX_EVENTS) : [];
+      if (picked.length === 0) return json({ ok: false, error: "nothing_selected" });
       await assertPublicHost(new URL(url));
       const { data: mine } = await supabase.from("plan_sources").select("id, url").eq("user_id", userId);
       const already = (mine ?? []).find((s: { url: string }) => s.url === url);
       if (!already && (mine ?? []).length >= MAX_SOURCES_PER_USER) return json({ ok: false, error: "too_many_sources" });
-      const { data, error } = await supabase.from("plan_sources")
-        .upsert({ user_id: userId, url, city, tz, active: true }, { onConflict: "user_id,url" })
-        .select("id, user_id, url, city, tz").single();
-      if (error || !data) { console.error("[sync-event-source] source save failed:", error); return json({ ok: false, error: "save_failed" }); }
-      source = data as SourceRow;
+      const { data: src, error: srcErr } = await supabase.from("plan_sources")
+        .upsert({ user_id: userId, url, city, tz, active: true, kind: typeof body?.kind === "string" ? body.kind.slice(0, 20) : null }, { onConflict: "user_id,url" })
+        .select("id").single();
+      if (srcErr || !src) { console.error("[sync-event-source] source save failed:", srcErr); return json({ ok: false, error: "save_failed" }); }
+
+      const now = Date.now();
+      const rows = [];
+      for (const e of picked) {
+        const start = new Date(String(e?.start ?? ""));
+        const title = text(e?.title, 200);
+        const uid = text(e?.uid, 300);
+        if (!title || !uid || isNaN(start.getTime()) || start.getTime() < now || start.getTime() > now + 800 * 86400_000) continue;
+        rows.push({
+          user_id: userId, source_id: src.id, external_uid: uid,
+          external_url: httpsOr(e?.url) ?? url,
+          activity_type: "general",
+          city: text(e?.city, 80) || city,
+          scheduled_for: start.toISOString(),
+          note: title.length > 50 ? `${title.slice(0, 49).trimEnd()}…` : title,
+          description: (title.length > 50 ? [title, text(e?.description, 2000)].filter(Boolean).join("\n\n") : text(e?.description, 2000)) || null,
+          venue_name: text(e?.venue, 200) || null,
+          venue_address: text(e?.address, 300) || null,
+          venue_lat: Number.isFinite(Number(e?.lat)) && e?.lat !== null ? Number(e.lat) : null,
+          venue_lng: Number.isFinite(Number(e?.lng)) && e?.lng !== null ? Number(e.lng) : null,
+          promo_image_url: httpsOr(e?.image),
+          audience: "everyone", is_active: true, is_quick_post: false, requires_ticket: false,
+        });
+      }
+      if (rows.length === 0) return json({ ok: false, error: "nothing_selected" });
+      const { data: have } = await supabase.from("user_activities").select("external_uid").eq("source_id", src.id);
+      const known = new Set((have ?? []).map((r: { external_uid: string }) => r.external_uid));
+      const { data: saved, error } = await supabase.from("user_activities").upsert(rows, { onConflict: "source_id,external_uid" }).select("id, scheduled_for");
+      if (error) { console.error("[sync-event-source] upsert failed:", error); return json({ ok: false, error: "save_failed" }); }
+      const planIds = ((saved ?? []) as { id: string; scheduled_for: string }[]).sort((a, b) => a.scheduled_for.localeCompare(b.scheduled_for)).map((r) => r.id);
+      const total = (known.size) + rows.filter((r) => !known.has(r.external_uid)).length;
+      await supabase.from("plan_sources").update({ last_synced_at: new Date().toISOString(), last_status: "ok", last_count: total }).eq("id", src.id);
+      return json({ ok: true, source_id: src.id, plan_ids: planIds, imported: rows.filter((r) => !known.has(r.external_uid)).length, updated: rows.filter((r) => known.has(r.external_uid)).length });
     }
 
-    try {
-      const result = await syncSource(supabase, source);
-      return json({ ok: true, source_id: source.id, ...result });
-    } catch (e) {
-      if (e instanceof SyncError) {
-        // A site that gave us nothing isn't kept as a connected source.
-        if (!body?.source_id && ["no_events", "unreachable", "blocked_url"].includes(e.code)) await supabase.from("plan_sources").delete().eq("id", source.id);
-        return json({ ok: false, error: e.code });
-      }
-      throw e;
-    }
+    return json({ ok: false, error: "bad_request" }, 400);
   } catch (err) {
     if (err instanceof SyncError) return json({ ok: false, error: err.code });
     console.error("[sync-event-source] error:", err);
