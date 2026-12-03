@@ -346,6 +346,9 @@ export default function ProposePlanPage() {
   const [videoPermissionDenied, setVideoPermissionDenied] = useState(false);
   // A plan has at most one hero media item — a photo instead of a video.
   const [promoImageUrl, setPromoImageUrl] = useState<string | null>(null);
+  // More pictures after the cover (promoImageUrl); the plan's gallery is [cover, ...extras].
+  const [extraImageUrls, setExtraImageUrls] = useState<string[]>([]);
+  const MAX_PLAN_PHOTOS = 8; // cover + 7
   const [imageUploading, setImageUploading] = useState(false);
   // Voice-to-plan: speak the plan instead of typing through every step.
   const [isListening, setIsListening] = useState(false);
@@ -487,7 +490,7 @@ export default function ProposePlanPage() {
     (async () => {
       const { data, error } = await supabase
         .from("user_activities")
-        .select("activity_type, city, note, description, scheduled_for, price_amount, price_tiers, capacity, venue_name, venue_address, venue_lat, venue_lng, audience, promo_image_url, promo_video_url, promo_video_thumbnail_url, requires_ticket, recurrence")
+        .select("activity_type, city, note, description, scheduled_for, price_amount, price_tiers, capacity, venue_name, venue_address, venue_lat, venue_lng, audience, promo_image_url, promo_image_urls, promo_video_url, promo_video_thumbnail_url, requires_ticket, recurrence")
         .eq("id", editActivityId)
         .maybeSingle();
       if (cancelled) return;
@@ -502,7 +505,7 @@ export default function ProposePlanPage() {
         price_tiers: { label: string; amount: number }[] | null; capacity: number | null;
         venue_name: string | null; venue_address: string | null; venue_lat: number | null; venue_lng: number | null;
         audience: "everyone" | "women_only" | "friends_only" | null;
-        promo_image_url: string | null; promo_video_url: string | null; promo_video_thumbnail_url: string | null;
+        promo_image_url: string | null; promo_image_urls?: string[] | null; promo_video_url: string | null; promo_video_thumbnail_url: string | null;
         requires_ticket: boolean | null; recurrence: PlanRecurrence | null;
       };
       const d = new Date(row.scheduled_for);
@@ -529,6 +532,7 @@ export default function ProposePlanPage() {
       setRequiresTicket(Boolean(row.requires_ticket));
       setRecurrence(row.recurrence ?? null);
       setPromoImageUrl(row.promo_image_url);
+      setExtraImageUrls(Array.isArray(row.promo_image_urls) ? row.promo_image_urls : []);
       setPromoVideoUrl(row.promo_video_url);
       setPromoVideoThumbnailUrl(row.promo_video_thumbnail_url);
       setCurrentStep(steps.indexOf("preview"));
@@ -925,6 +929,12 @@ export default function ProposePlanPage() {
     await startCamera();
   };
 
+  // After recording, "Retake" counts down 5 seconds; if nobody retakes, the video is kept (same as tapping Ok).
+  const PLAYBACK_COUNTDOWN_SECONDS = 5;
+  const [playbackCountdown, setPlaybackCountdown] = useState(PLAYBACK_COUNTDOWN_SECONDS);
+  const handleUseVideoRef = useRef<() => void>(() => {});
+  const autoAdvancedFor = useRef<Blob | null>(null); // the countdown fires once per recording, so a failed upload isn't retried in a loop
+
   const handleUseVideo = async () => {
     if (!recordedBlob) return;
     setVideoUploading(true);
@@ -1001,6 +1011,7 @@ export default function ProposePlanPage() {
     if (localVideoThumbnailUrl) URL.revokeObjectURL(localVideoThumbnailUrl);
     setLocalVideoThumbnailUrl(null);
     setPromoImageUrl(null);
+    setExtraImageUrls([]);
     setCameraMode("idle");
     // On the preview screen's inline offer, "Skip" just dismisses it —
     // advanceStep() would no-op there anyway (preview is the last step),
@@ -1015,32 +1026,37 @@ export default function ProposePlanPage() {
   };
 
   // ── Photo — alternative to a video, uploads straight through (no probing/trim needed) ──
-  const uploadPickedImage = async (file: File) => {
+  // Checks, moderates and stores one photo; returns its public URL, or null (with the reason shown) when it can't be used.
+  const uploadImageToStorage = async (file: File): Promise<string | null> => {
     const MAX_IMAGE_MB = 10;
     if (file.size > MAX_IMAGE_MB * 1024 * 1024) {
       setVideoError(`Image too large. Maximum size is ${MAX_IMAGE_MB}MB.`);
-      return;
+      return null;
     }
+    const moderation = await moderateImage(file);
+    if (!moderation.allowed) {
+      setVideoError(moderation.reason || "This photo isn't allowed.");
+      return null;
+    }
+    const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
+    const path = `${user!.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    const { error: uploadError } = await supabase.storage
+      .from("plan-images")
+      .upload(path, file, { contentType: file.type || undefined });
+    if (uploadError) throw uploadError;
+    const { data: { publicUrl } } = supabase.storage.from("plan-images").getPublicUrl(path);
+    return publicUrl;
+  };
+
+  // The first photo is the cover (and replaces any video: a plan has one hero item). It stays on the review
+  // screen afterwards, so more photos can be added before moving on.
+  const uploadPickedImage = async (file: File) => {
     setVideoError(null);
     setImageUploading(true);
     try {
-      const moderation = await moderateImage(file);
-      if (!moderation.allowed) {
-        setVideoError(moderation.reason || "This photo isn't allowed.");
-        return;
-      }
-
+      const publicUrl = await uploadImageToStorage(file);
+      if (!publicUrl) return;
       stopAllTracks();
-      const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
-      const path = `${user!.id}/${Date.now()}.${ext}`;
-      const { error: uploadError } = await supabase.storage
-        .from("plan-images")
-        .upload(path, file, { contentType: file.type || undefined });
-      if (uploadError) throw uploadError;
-      const { data: { publicUrl } } = supabase.storage
-        .from("plan-images")
-        .getPublicUrl(path);
-      // A plan has one hero media item — picking a photo replaces any video.
       if (recordedObjectUrl) { URL.revokeObjectURL(recordedObjectUrl); setRecordedObjectUrl(null); }
       setRecordedBlob(null);
       setPromoVideoUrl(null);
@@ -1048,7 +1064,6 @@ export default function ProposePlanPage() {
       if (localVideoThumbnailUrl) URL.revokeObjectURL(localVideoThumbnailUrl);
       setLocalVideoThumbnailUrl(null);
       setPromoImageUrl(publicUrl);
-      advanceStep();
     } catch {
       setVideoError("Upload failed. Please try again.");
     } finally {
@@ -1056,8 +1071,41 @@ export default function ProposePlanPage() {
     }
   };
 
+  // More photos for the gallery, after the cover. Uploaded one after another; a rejected one doesn't stop the rest.
+  const addExtraPhotos = async (files: File[]) => {
+    if (!promoImageUrl && files.length === 0) return;
+    setVideoError(null);
+    setImageUploading(true);
+    try {
+      const room = Math.max(0, MAX_PLAN_PHOTOS - 1 - extraImageUrls.length);
+      if (files.length > room) setVideoError(`A plan can have up to ${MAX_PLAN_PHOTOS} photos.`);
+      const added: string[] = [];
+      for (const file of files.slice(0, room)) {
+        try {
+          const url = await uploadImageToStorage(file);
+          if (url) added.push(url);
+        } catch { setVideoError("Upload failed. Please try again."); }
+      }
+      if (added.length) setExtraImageUrls((prev) => [...prev, ...added].slice(0, MAX_PLAN_PHOTOS - 1));
+    } finally {
+      setImageUploading(false);
+    }
+  };
+
+  // Removes a photo from the gallery; removing the cover promotes the next one.
+  const removePhoto = (index: number) => {
+    if (index === 0) {
+      const [next, ...rest] = extraImageUrls;
+      setPromoImageUrl(next ?? null);
+      setExtraImageUrls(rest);
+    } else {
+      setExtraImageUrls((prev) => prev.filter((_, i) => i !== index - 1));
+    }
+  };
+
   const handleRetakePhoto = async () => {
     setPromoImageUrl(null);
+    setExtraImageUrls([]);
     setVideoError(null);
     await startCamera();
   };
@@ -1464,9 +1512,16 @@ export default function ProposePlanPage() {
   };
 
   const handleUploadFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const picked = Array.from(e.target.files ?? []);
     e.target.value = "";
+    const file = picked[0];
     if (!file) return;
+    if (file.type.startsWith("image/") && picked.length > 1) {
+      // Several photos at once: the first is the cover, the rest follow it into the gallery.
+      const rest = picked.slice(1).filter((f) => f.type.startsWith("image/"));
+      void (async () => { await uploadPickedImage(file); await addExtraPhotos(rest); })();
+      return;
+    }
     // One picker, either media type — route to whichever upload path fits
     // what was actually picked instead of making the user choose up front.
     if (file.type.startsWith("image/")) {
@@ -1637,7 +1692,7 @@ export default function ProposePlanPage() {
       const media = promoVideoUrl
         ? { type: "video" as const, url: promoVideoUrl, thumbnailUrl: promoVideoThumbnailUrl }
         : promoImageUrl
-        ? { type: "image" as const, url: promoImageUrl }
+        ? { type: "image" as const, url: promoImageUrl, extraUrls: extraImageUrls }
         : { type: "none" as const };
 
       const success = await updateActivity(editActivityId, {
@@ -1682,7 +1737,7 @@ export default function ProposePlanPage() {
       planDescription.trim() || undefined,
       promoVideoThumbnailUrl || undefined,
       undefined,
-      { requiresTicket, recurrence }
+      { requiresTicket, recurrence, imageUrls: extraImageUrls }
     );
 
     if (!success) {
@@ -1983,6 +2038,21 @@ export default function ProposePlanPage() {
     return () => { cancelAnimationFrame(id); window.removeEventListener("resize", measure); };
   }, [currentStepName, promoVideoUrl, promoImageUrl]);
 
+  handleUseVideoRef.current = handleUseVideo;
+  const playbackReady = cameraMode === "playback" && !!recordedBlob && !videoUploading;
+  useEffect(() => {
+    if (!playbackReady || autoAdvancedFor.current === recordedBlob) { setPlaybackCountdown(PLAYBACK_COUNTDOWN_SECONDS); return; }
+    setPlaybackCountdown(PLAYBACK_COUNTDOWN_SECONDS);
+    const id = setInterval(() => {
+      setPlaybackCountdown((n) => {
+        if (n <= 1) { clearInterval(id); autoAdvancedFor.current = recordedBlob; setTimeout(() => handleUseVideoRef.current(), 0); return 0; }
+        return n - 1;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playbackReady, recordedBlob]);
+
   const renderCameraCapture = () => {
     const circumference = 2 * Math.PI * 28;
 
@@ -2054,6 +2124,26 @@ export default function ProposePlanPage() {
             />
           </div>
 
+          {/* More photos: a strip of the gallery with a remove (x) on each, and a button to add more */}
+          <div className="flex items-center gap-2 overflow-x-auto">
+            {[promoImageUrl, ...extraImageUrls].map((u, i) => (
+              <div key={`${u}-${i}`} className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl">
+                <img src={u} alt="" className="h-full w-full object-cover" />
+                {(extraImageUrls.length > 0) && (
+                  <button type="button" onClick={() => removePhoto(i)} aria-label="Remove photo"
+                    className="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-xs text-white">×</button>
+                )}
+              </div>
+            ))}
+            {extraImageUrls.length < MAX_PLAN_PHOTOS - 1 && (
+              <label className="flex h-14 w-14 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-dashed border-muted-foreground/40 text-2xl text-muted-foreground">
+                {imageUploading ? "…" : "+"}
+                <input type="file" accept="image/*" multiple className="hidden"
+                  onChange={(e) => { const fs = Array.from(e.target.files ?? []); e.target.value = ""; if (fs.length) void addExtraPhotos(fs); }} />
+              </label>
+            )}
+          </div>
+
           {/* Retake / Keep this */}
           <div className="flex gap-3">
             <button
@@ -2081,6 +2171,7 @@ export default function ProposePlanPage() {
           ref={uploadInputRef}
           type="file"
           accept="video/*,image/*"
+          multiple
           onChange={handleUploadFileChange}
           className="hidden"
         />
@@ -2393,7 +2484,7 @@ export default function ProposePlanPage() {
                 disabled={videoUploading}
                 className="flex-1 py-3 rounded-full text-sm font-semibold bg-black/60 text-white backdrop-blur-sm disabled:opacity-50"
               >
-                {t("createPlan.retake")}
+                {t("createPlan.retake")}{playbackReady && autoAdvancedFor.current !== recordedBlob && playbackCountdown > 0 ? ` · ${playbackCountdown}` : ""}
               </button>
               <button
                 type="button"
@@ -2916,12 +3007,13 @@ export default function ProposePlanPage() {
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   // One-tap cancel for a plan being created: drops the draft (and any recorded video) and leaves the flow.
   // Not shown when editing an existing plan, where a bin could read as "delete this plan".
-  const renderDiscardButton = (className: string, asSpan = false) => {
+  const renderDiscardButton = (className: string, asSpan = false, plain = false) => {
     if (isEditMode) return null;
     const props = {
       "aria-label": t("createPlan.discardPlan", "Discard this plan"),
-      className: cn("w-10 h-10 rounded-full bg-black/45 text-white flex items-center justify-center active:scale-95 transition-transform shadow-md", className),
-      style: { backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" } as React.CSSProperties,
+      // Only the bin (no round background): a 40px touch area around a small icon.
+      className: cn("w-10 h-10 flex items-center justify-center text-white active:scale-90 transition-transform", className),
+      style: (plain ? undefined : { filter: "drop-shadow(0 1px 3px rgba(0,0,0,0.6))" }) as React.CSSProperties | undefined,
       onClick: (e: React.MouseEvent) => {
         e.stopPropagation();
         if (isLoading) return;
@@ -2930,8 +3022,8 @@ export default function ProposePlanPage() {
       },
     };
     return asSpan
-      ? <span role="button" {...props}><Trash2 className="w-5 h-5" /></span>
-      : <button type="button" {...props}><Trash2 className="w-5 h-5" /></button>;
+      ? <span role="button" {...props}><Trash2 className="w-[18px] h-[18px]" strokeWidth={2.2} /></span>
+      : <button type="button" {...props}><Trash2 className="w-[18px] h-[18px]" strokeWidth={2.2} /></button>;
   };
 
   const renderPreviewCard = () => {
@@ -3080,7 +3172,7 @@ export default function ProposePlanPage() {
                         )}
                       </p>
                     </div>
-                    {renderDiscardButton("shrink-0 bg-black/10 text-foreground/70 shadow-none")}
+                    {renderDiscardButton("shrink-0 text-foreground/70", false, true)}
                   </div>
                 </div>
               </>
@@ -3397,7 +3489,7 @@ export default function ProposePlanPage() {
         </div>
       ) : (
         <div className="flex-1 flex flex-col overflow-hidden relative">
-          {currentStepName !== "preview" && renderDiscardButton("absolute top-3 right-5 z-30")}
+          {currentStepName !== "preview" && steps.indexOf("date") >= 0 && currentStep >= steps.indexOf("date") && renderDiscardButton("absolute top-3 right-4 z-30")}
           {/* Back button — web only (native has sticky header); same flush
               top-left position for every step, preview included — it used
               to render its own indented copy inside the centered content

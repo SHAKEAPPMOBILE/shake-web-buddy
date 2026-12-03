@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import cameraIcon from "@/assets/camera-icon.png";
 import { cn } from "@/lib/utils";
 import { getDisplayAvatarUrl } from "@/lib/avatar";
@@ -31,6 +32,25 @@ const localAvatarOptions = [
   { id: "avatar-28", src: "/avatars/avatar-new-28.png" },
   { id: "avatar-30", src: "/avatars/avatar-new-30.png" },
 ];
+
+// Avatars that have a winking twin (`avatar-new-N-wink.png`, made with Kling). The picked avatar swaps to it for a moment every few
+// seconds; an avatar without one just stays still. Add an id here when its wink file is added.
+const WINK_IDS = new Set<string>(["avatar-1", "avatar-2", "avatar-5", "avatar-7", "avatar-8", "avatar-11", "avatar-16", "avatar-17", "avatar-25", "avatar-27", "avatar-30"]);
+const winkSrc = (src: string) => src.replace(/\.png$/, "-wink.png");
+
+/** True for a moment every few seconds while `active`: the wink. Nothing moves for anyone who asked for less motion. */
+function useWink(active: boolean) {
+  const [winking, setWinking] = useState(false);
+  useEffect(() => {
+    setWinking(false);
+    if (!active || (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)) return;
+    let off: ReturnType<typeof setTimeout>;
+    const id = setInterval(() => { setWinking(true); off = setTimeout(() => setWinking(false), 260); }, 2600);
+    const first = setTimeout(() => { setWinking(true); off = setTimeout(() => setWinking(false), 260); }, 500);
+    return () => { clearInterval(id); clearTimeout(first); clearTimeout(off); };
+  }, [active]);
+  return winking;
+}
 
 // Export avatar options (local only)
 export const avatarOptions = [...localAvatarOptions];
@@ -78,6 +98,14 @@ export function AvatarPicker({
         : null;
 
   const isShowingSelected = Boolean(topPreviewUrl);
+  const hasWink = Boolean(selectedAvatar && WINK_IDS.has(selectedAvatar) && selectedPreset);
+  const winking = useWink(hasWink);
+  // Load the winking picture ahead of time so the swap never flashes empty.
+  useEffect(() => { if (hasWink && selectedPreset) { const i = new Image(); i.src = winkSrc(selectedPreset); } }, [hasWink, selectedPreset]);
+  const srcFor = (avatar: { id: string; src: string }) => {
+    const base = getDisplayAvatarUrl(avatar.src) ?? avatar.src;
+    return winking && avatar.id === selectedAvatar && WINK_IDS.has(avatar.id) ? winkSrc(avatar.src) : base;
+  };
 
   const innerRing = localAvatarOptions.slice(0, INNER_RING_COUNT);
   const outerRing = localAvatarOptions.slice(INNER_RING_COUNT);
@@ -113,7 +141,7 @@ export function AvatarPicker({
               }}
             >
               <img
-                src={getDisplayAvatarUrl(avatar.src) ?? avatar.src}
+                src={srcFor(avatar)}
                 alt=""
                 className="w-full h-full object-cover"
               />
@@ -144,7 +172,7 @@ export function AvatarPicker({
               }}
             >
               <img
-                src={getDisplayAvatarUrl(avatar.src) ?? avatar.src}
+                src={srcFor(avatar)}
                 alt=""
                 className="w-full h-full object-cover"
               />
@@ -172,7 +200,7 @@ export function AvatarPicker({
         >
           {topPreviewUrl ? (
             <img
-              src={topPreviewUrl}
+              src={winking && selectedPreset ? winkSrc(selectedPreset) : topPreviewUrl}
               alt="Selected avatar"
               className="w-full h-full object-cover"
             />

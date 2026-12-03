@@ -1,3 +1,4 @@
+import { meetupPlace, eventbriteSlugs } from "../_shared/city-sources.ts";
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 import { isValidTz } from "../_shared/event-sources.ts";
@@ -57,6 +58,8 @@ serve(async (req) => {
       const out = await crawlVenue({ website: body.probe }, tz, new Date());
       return json({ ok: true, fetch: page.ok ? `ok ${page.html.length}b` : page.reason, robots: robots.ok ? `ok ${robots.html.length}b` : robots.reason, crawl: out.status, strategy: out.strategy, events: out.events.length, ms: Date.now() - t0 });
     }
+    if (body?.places === true) { const [place, slugs] = await Promise.all([meetupPlace(city, lat, lng), eventbriteSlugs(city, lat, lng)]); return json({ ok: true, place, slugs }); }
+    if (typeof body?.raw === "string") { const r = await fetch(body.raw, { headers: { "User-Agent": "SHAKE-EventCheck/1.0 (+https://www.shakeapp.today)", Accept: "application/json" }, signal: AbortSignal.timeout(8000) }).catch((e) => e as Error); return json({ ok: true, raw: r instanceof Error ? String(r) : { status: r.status, body: (await r.text()).slice(0, 500) } }); }
     if (body?.echo === true) {
       const r = await fetch("https://httpbin.org/headers", { headers: { "User-Agent": "SHAKE-EventCheck/1.0 (+https://www.shakeapp.today)", Accept: "application/json" } }).then((x) => x.text()).catch((e) => String(e));
       return json({ ok: true, echo: r.slice(0, 600) });

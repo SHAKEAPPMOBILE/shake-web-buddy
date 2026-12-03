@@ -105,7 +105,7 @@
     "sayHiBtn": "Przywitaj się!",
     "swipeUpDown": "Przesuń w górę/dół",
     "itsToday": "Dziś!",
-    "shakeChooserTitle": "Potrząsnąłeś(-aś)!",
+    "shakeChooserTitle": "Trzęsiemy!",
     "shakeChooserSubtitle": "Na co masz ochotę?",
     "shakeJoinActivity": "Dołącz do: {{activity}}",
     "shakeSeeActivities": "Zobacz, co się dzieje",
@@ -712,7 +712,7 @@
     "postLikeThis": "Opublikuj tak",
     "retake": "Nagraj ponownie",
     "keepThis": "Zachowaj ✓",
-    "useThisVideo": "Użyj tego wideo",
+    "useThisVideo": "Ok",
     "videoUploading": "Przesyłanie…",
     "free": "Bezpłatnie 🎉",
     "videoAdded": "🎬 Wideo dodane",
@@ -1184,10 +1184,12 @@
       "other": "Inne"
     },
     "searchLabel": "Szukaj wydarzeń",
-    "searchPlaceholder": "Szukaj wydarzeń, miejsc, rodzajów",
+    "searchPlaceholder": "Szukaj wydarzeń",
     "searchClose": "Zamknij wyszukiwanie",
     "searchCount": "Znaleziono wydarzeń: {{count}}",
-    "searchNone": "Brak pasujących wydarzeń. Spróbuj innego słowa"
+    "searchNone": "Brak pasujących wydarzeń. Spróbuj innego słowa",
+    "noneOfKind": "W tym tygodniu brak zapisanych wydarzeń tego rodzaju",
+    "searchShort": "Szukaj"
   },
   "alerts": {
     "title": "Alerty o wydarzeniach",
@@ -1200,10 +1202,11 @@
     "pushBlocked": "Włącz powiadomienia dla SHAKE w Ustawieniach telefonu, aby dostawać alerty.",
     "needCity": "Najpierw wybierz miasto",
     "saveFailed": "Nie udało się zapisać. Spróbuj ponownie.",
-    "priceHint": "Pierwszy miesiąc za darmo, potem 1,99 USD miesięcznie",
+    "priceHint": "Pierwszy miesiąc za darmo, potem opłata miesięczna",
     "subscribed": "Subskrypcja aktywna",
     "subscribeCard": "Subskrybuj SHAKE Alerts",
-    "off": "Wyłączone"
+    "off": "Wyłączone",
+    "priceHintLive": "Pierwszy miesiąc za darmo, potem {{price}} miesięcznie"
   },
   "alertsPaywall": {
     "title": "Alerty SHAKE",
@@ -1243,6 +1246,9 @@
     "confirmOffSub": "Przestaniesz otrzymywać alerty. Subskrypcja trwa, dopóki jej nie anulujesz w ustawieniach Apple ID.",
     "youllStop": "Czego nie będziesz już otrzymywać",
     "confirm": "Potwierdź",
-    "retry": "Spróbuj ponownie"
+    "retry": "Spróbuj ponownie",
+    "trialEnds": "Darmowy miesiąc kończy się {{date}}, potem {{price}} miesięcznie.",
+    "renews": "Odnowienie {{date}} za {{price}} miesięcznie.",
+    "endsOn": "Subskrypcja kończy się {{date}}."
   }
 }

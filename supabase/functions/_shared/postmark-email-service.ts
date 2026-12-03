@@ -15,6 +15,8 @@ export interface SendEmailParams {
   text?: string;
   /** Postmark message stream — "outbound" (default) for transactional email. */
   messageStream?: string;
+  /** Files sent with the email; give `ContentID: "cid:name"` to show an image inline (`<img src="cid:name">`). */
+  attachments?: { Name: string; Content: string; ContentType: string; ContentID?: string }[];
 }
 
 export interface SendEmailResult {
@@ -51,6 +53,7 @@ export async function sendEmail(params: SendEmailParams): Promise<SendEmailResul
         HtmlBody: params.html,
         TextBody: params.text,
         MessageStream: params.messageStream || "outbound",
+        ...(params.attachments?.length ? { Attachments: params.attachments } : {}),
       }),
     });
 

@@ -8,6 +8,9 @@ import { getDisplayAvatarUrl } from "@/lib/avatar";
 import { format } from "date-fns";
 import { parseDbDate } from "@/lib/date-utils";
 import logoShake from "@/assets/shake-logo-new.png";
+import { LanguagePill } from "@/components/LanguagePill";
+import { LinkifiedText } from "@/components/LinkifiedText";
+import { PlanGallery, planImages } from "@/components/PlanGallery";
 import { storePendingPlanInvite } from "@/lib/pendingPlanInvite";
 
 interface ActivityInfo {
@@ -20,6 +23,13 @@ interface ActivityInfo {
   participant_count: number;
   note: string | null;
   price_amount: string | null;
+  // The full details a visitor with no account can read before deciding.
+  description?: string | null;
+  venue_name?: string | null;
+  venue_address?: string | null;
+  promo_image_url?: string | null;
+  promo_image_urls?: string[] | null;
+  price_tiers?: { label: string; amount: number }[] | null;
 }
 
 export default function ShareLanding() {
@@ -36,6 +46,10 @@ export default function ShareLanding() {
   const [guestEmail, setGuestEmail] = useState("");
   const [guestError, setGuestError] = useState<string | null>(null);
   const [guestSubmitting, setGuestSubmitting] = useState(false);
+  const [isTicketEligible, setIsTicketEligible] = useState(false);
+  const [externalTicketUrl, setExternalTicketUrl] = useState<string | null>(null);
+  const [showBuyForm, setShowBuyForm] = useState(false);
+  const [tierLabel, setTierLabel] = useState<string | null>(null);
 
   useEffect(() => {
     if (!activityId) {
@@ -51,19 +65,27 @@ export default function ShareLanding() {
       const decoded = decodeURIComponent(activityId);
       const isUuid = UUID_RE.test(decoded);
 
-      let actData: { id: string | null; activity_type: string; city: string; scheduled_for: string | null; user_id: string | null; note: string | null; price_amount: string | null; audience?: string | null } | null = null;
+      let actData: { id: string | null; activity_type: string; city: string; scheduled_for: string | null; user_id: string | null; note: string | null; price_amount: string | null; audience?: string | null; is_web_event?: boolean | null; external_url?: string | null; description?: string | null; venue_name?: string | null; venue_address?: string | null; promo_image_url?: string | null; promo_image_urls?: string[] | null; price_tiers?: unknown } | null = null;
 
       if (isUuid) {
         const { data, error } = await supabase
           .from("user_activities")
-          .select("id, activity_type, city, scheduled_for, user_id, note, price_amount, audience")
+          .select("id, activity_type, city, scheduled_for, user_id, note, price_amount, audience, is_web_event, external_url, description, venue_name, venue_address, promo_image_url, promo_image_urls, price_tiers")
           .eq("id", decoded)
           .eq("is_active", true)
           .maybeSingle();
         if (error || !data) { setNotFound(true); setIsLoading(false); return; }
         actData = data;
         setIsRealPlan(true);
-        setIsGuestEligible(!data.price_amount && (!data.audience || data.audience === "everyone"));
+        const hasTiers = Array.isArray(data.price_tiers) && data.price_tiers.length > 0;
+        const everyone = !data.audience || data.audience === "everyone";
+        setIsGuestEligible(!data.price_amount && !hasTiers && everyone);
+        // A paid plan open to everyone can be bought without an account: the ticket arrives by email.
+        // (Imported events sell their own tickets; a price in another currency can't be charged as dollars.)
+        const plainUsd = hasTiers || /^\s*\$?\s*\d+(\.\d{1,2})?\s*(usd)?\s*$/i.test(data.price_amount ?? "");
+        setIsTicketEligible((!!data.price_amount || hasTiers) && everyone && !data.is_web_event && !data.external_url && plainUsd);
+        setExternalTicketUrl(data.external_url && /^https?:\/\//.test(data.external_url) ? data.external_url : null);
+        if (hasTiers) setTierLabel(null);
         // Remember which plan this link pointed at so that once the visitor
         // signs up or logs in, the app can land them right on it — same
         // localStorage-then-redeem-post-auth pattern as referral codes.
@@ -100,6 +122,12 @@ export default function ShareLanding() {
         participant_count: 0,
         note: actData.note ?? null,
         price_amount: actData.price_amount ?? null,
+        description: actData.description ?? null,
+        venue_name: actData.venue_name ?? null,
+        venue_address: actData.venue_address ?? null,
+        promo_image_url: actData.promo_image_url ?? null,
+        promo_image_urls: actData.promo_image_urls ?? null,
+        price_tiers: Array.isArray(actData.price_tiers) ? (actData.price_tiers as { label: string; amount: number }[]) : null,
       });
       setIsLoading(false);
 
@@ -214,6 +242,30 @@ export default function ShareLanding() {
     }
   };
 
+  const tiers = activity?.price_tiers && activity.price_tiers.length > 0 ? activity.price_tiers : null;
+  const handleBuyTicket = async () => {
+    if (!activity) return;
+    const email = guestEmail.trim().toLowerCase();
+    if (!EMAIL_RE.test(email)) { setGuestError("That doesn't look like a valid email."); return; }
+    if (tiers && !tierLabel) { setGuestError("Choose a ticket type."); return; }
+    setGuestError(null);
+    setGuestSubmitting(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("create-guest-checkout", {
+        body: { activity_id: activity.id, email, name: guestName.trim() || undefined, tier_label: tierLabel ?? undefined },
+      });
+      if (data?.already && data?.token) { navigate(`/guest/${data.token}`); return; }
+      if (error || !data?.url) { setGuestError(data?.error || "Couldn't start checkout. Try again."); return; }
+      window.location.href = data.url; // Stripe's own page takes the card; we never see it
+    } catch {
+      setGuestError("Couldn't start checkout. Try again.");
+    } finally {
+      setGuestSubmitting(false);
+    }
+  };
+  const priceFrom = tiers ? Math.min(...tiers.map((t) => t.amount)) : null;
+  const priceLabel = tiers ? `From $${priceFrom}` : activity?.price_amount ?? null;
+
   const activityInfo = activity
     ? ALL_ACTIVITY_TYPES.find((a) => a.id === activity.activity_type)
     : null;
@@ -253,6 +305,7 @@ export default function ShareLanding() {
       className="min-h-screen flex flex-col items-center justify-center px-6 py-12"
       style={{ background: "#0d0d1a" }}
     >
+      <LanguagePill />
       {/* Logo */}
       <img src={logoShake} alt="SHAKE" className="h-10 mb-10 opacity-90" />
 
@@ -301,7 +354,7 @@ export default function ShareLanding() {
                   <h1 className="text-white text-2xl font-bold">"{activity.note}"</h1>
                 )}
                 <p className="text-white/60 text-sm">
-                  {[planDateStr, activity.city, activity.price_amount ?? "Free 🎉"]
+                  {[planDateStr, activity.city, priceLabel ?? "Free 🎉"]
                     .filter(Boolean)
                     .join(" · ")}
                 </p>
@@ -342,6 +395,32 @@ export default function ShareLanding() {
                   <span className="text-white font-semibold">{activity.note?.trim() || activityLabel}</span>
                 </p>
               </div>
+
+              {/* Full details, readable without an account */}
+              {(activity.promo_image_url || activity.venue_name || activity.venue_address || activity.description) && (
+                <div
+                  className="w-full overflow-hidden rounded-2xl"
+                  style={{ background: "rgba(255,255,255,0.07)", border: "1px solid rgba(255,255,255,0.10)" }}
+                >
+                  {activity.promo_image_url && (
+                    <div className="h-48 w-full">
+                      <PlanGallery images={planImages(activity.promo_image_url, activity.promo_image_urls)} />
+                    </div>
+                  )}
+                  <div className="flex flex-col gap-2 px-5 py-4">
+                    {(activity.venue_name || activity.venue_address) && (
+                      <p className="text-white/80 text-sm">
+                        📍 {[activity.venue_name, activity.venue_address].filter(Boolean).join(", ")}
+                      </p>
+                    )}
+                    {activity.description && (
+                      <p className="text-white/70 text-sm whitespace-pre-line break-words">
+                        <LinkifiedText text={activity.description} />
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
             </>
           ) : (
             /* ── Carousel / category activity (existing layout) ── */
@@ -399,6 +478,79 @@ export default function ShareLanding() {
                 </p>
               </div>
             </>
+          )}
+
+          {/* Buy a ticket with no account: pay on Stripe, the ticket (QR) arrives by email. */}
+          {isTicketEligible && (
+            <div className="w-full flex flex-col gap-3">
+              {!showBuyForm ? (
+                <button
+                  type="button"
+                  onClick={() => setShowBuyForm(true)}
+                  className="w-full py-4 rounded-full font-semibold text-white text-base text-center bg-white/15"
+                >
+                  🎟️ Buy a ticket{priceLabel ? ` · ${priceLabel}` : ""}
+                </button>
+              ) : (
+                <div
+                  className="w-full rounded-2xl px-5 py-4 flex flex-col gap-3"
+                  style={{ background: "rgba(255,255,255,0.07)", border: "1px solid rgba(255,255,255,0.10)" }}
+                >
+                  <p className="text-white/70 text-xs">No account needed. Your ticket is sent to your email right after you pay.</p>
+                  {tiers && (
+                    <div className="flex flex-col gap-2">
+                      {tiers.map((t) => (
+                        <button
+                          key={t.label}
+                          type="button"
+                          onClick={() => { setTierLabel(t.label); setGuestError(null); }}
+                          className={`flex items-center justify-between rounded-xl border px-4 py-3 text-sm text-white ${tierLabel === t.label ? "border-white bg-white/20" : "border-white/10 bg-white/5"}`}
+                        >
+                          <span>{t.label}</span>
+                          <span className="font-semibold">${t.amount}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <input
+                    type="text"
+                    value={guestName}
+                    onChange={(e) => setGuestName(e.target.value)}
+                    placeholder="Your name"
+                    className="w-full h-11 rounded-xl bg-white/10 border border-white/10 px-4 text-[16px] text-white placeholder:text-white/40 focus:outline-none"
+                  />
+                  <input
+                    type="email"
+                    value={guestEmail}
+                    onChange={(e) => { setGuestEmail(e.target.value); setGuestError(null); }}
+                    placeholder="Email for your ticket"
+                    className="w-full h-11 rounded-xl bg-white/10 border border-white/10 px-4 text-[16px] text-white placeholder:text-white/40 focus:outline-none"
+                  />
+                  {guestError && <p className="text-red-300 text-xs">{guestError}</p>}
+                  <button
+                    type="button"
+                    onClick={handleBuyTicket}
+                    disabled={guestSubmitting || !guestEmail.trim()}
+                    className="w-full py-3 rounded-full font-semibold text-white text-sm text-center disabled:opacity-50"
+                    style={{ background: "linear-gradient(to right, #2563EB, #7c3aed)" }}
+                  >
+                    {guestSubmitting ? "One moment…" : "Continue to payment"}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* An imported event sells its own tickets: send people to the organizer's page. */}
+          {externalTicketUrl && (
+            <a
+              href={externalTicketUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full py-4 rounded-full font-semibold text-white text-base text-center bg-white/15"
+            >
+              🎟️ Tickets on the organizer's site
+            </a>
           )}
 
           {/* CTA — plain link to the app, works in any browser / WhatsApp */}

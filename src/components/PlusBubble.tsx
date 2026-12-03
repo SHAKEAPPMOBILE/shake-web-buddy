@@ -2,7 +2,7 @@ import { Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 // A frosted-glass bubble: the page behind it shows through, blurred, with a bright rim and a soft shadow.
-const bubbleStyle: React.CSSProperties = {
+export const bubbleStyle: React.CSSProperties = {
   background: "radial-gradient(circle at 32% 24%, rgba(255,255,255,0.95) 0%, rgba(255,255,255,0.62) 42%, rgba(240,242,247,0.5) 100%)",
   backdropFilter: "blur(14px) saturate(1.5)",
   WebkitBackdropFilter: "blur(14px) saturate(1.5)",

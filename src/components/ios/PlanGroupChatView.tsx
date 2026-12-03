@@ -68,6 +68,7 @@ interface Activity {
   updated_at: string;
   promo_video_url?: string | null;
   promo_image_url?: string | null;
+  promo_image_urls?: string[] | null;
   price_amount?: string | null;
   is_quick_post?: boolean | null;
   background_id?: string | null;

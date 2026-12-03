@@ -14,9 +14,10 @@
  */
 
 import { useEffect, useRef, useCallback, useState, useMemo } from "react";
+import { PlanGallery, planImages } from "@/components/PlanGallery";
 import { useTranslation } from "react-i18next";
 import { format, isToday, isTomorrow } from "date-fns";
-import { ChevronLeft, Volume2, VolumeX, User, Send, Pause, ArrowUpRight, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Volume2, VolumeX, User, Send, Pause, ArrowUpRight, Search, X } from "lucide-react";
 import { parseDbDate } from "@/lib/date-utils";
 import { getPriceValue, cn } from "@/lib/utils";
 import { getActivityIcon, getActivityEmoji, getActivityLabel, ACTIVITY_START_TIMES } from "@/data/activityTypes";
@@ -57,6 +58,8 @@ export interface FeedPlan {
   note?: string | null;
   promo_video_url?: string | null;
   promo_image_url?: string | null;
+  /** The extra pictures after the cover. */
+  promo_image_urls?: string[] | null;
   description?: string | null;
   creator_name?: string;
   creator_avatar?: string;
@@ -624,10 +627,11 @@ setLowRes(Math.max(videoWidth, videoHeight) < 600);
         /* ── Photo card — creator-uploaded, takes priority over every
              other fallback below (same rank as video, just a still). ── */
         <>
-          <img
-            src={plan.promo_image_url}
+          <PlanGallery
+            images={planImages(plan.promo_image_url, plan.promo_image_urls)}
             alt={plan.note || getActivityLabel(plan.activity_type)}
-            className="absolute inset-0 w-full h-full object-cover"
+            className="absolute inset-0"
+            dotsClassName="top-24"
           />
           <div
             className="absolute inset-0 pointer-events-none"
@@ -1102,8 +1106,23 @@ export function PlanSwipeFeed({
     for (const e of discover.events) m.set(e.category ?? "other", (m.get(e.category ?? "other") ?? 0) + 1);
     return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count }));
   }, [discover.events]);
+  // Every kind of event is always offered in the search row (those with saved events first, the rest dimmed after them).
+  const kindChips = useMemo(() => {
+    const ORDER = ["music", "food", "nightlife", "outdoors", "art", "sports", "wellness", "tech", "social", "other"];
+    const counts = new Map(typeCounts.map((c) => [c.name, c.count]));
+    const names = [...typeCounts.map((c) => c.name), ...ORDER.filter((k) => !counts.has(k))];
+    return names.map((name) => ({ name, count: counts.get(name) ?? 0 }));
+  }, [typeCounts]);
   // Search over every saved event (top picks and the wider pool), by title, place, kind and description.
   const [searchOpen, setSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  // While the search is open the keyboard shrinks the screen; the card the person was on must stay where it is.
+  const anchorIdxRef = useRef<number | null>(null);
+  // The feed's height is frozen while the search is open: the keyboard shrinks the screen, and cards that follow it
+  // (the globe card re-centres its content) visibly jump twice.
+  const feedRootRef = useRef<HTMLDivElement>(null);
+  const [frozenH, setFrozenH] = useState<number | null>(null);
+  const [anchorOn, setAnchorOn] = useState(false);
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   useEffect(() => {
@@ -1112,8 +1131,8 @@ export function PlanSwipeFeed({
   }, [query]);
   const shownEvents = useMemo(() => {
     // A kind chosen in the search panel shows every saved event of that kind; otherwise the top picks.
-    const base = typeFilter ? discover.events.filter((e) => (e.category ?? "other") === typeFilter) : (searchOpen && debouncedQuery ? discover.events : topPicks);
-    if (searchOpen && debouncedQuery) {
+    const base = typeFilter ? discover.events.filter((e) => (e.category ?? "other") === typeFilter) : (debouncedQuery ? discover.events : topPicks);
+    if (debouncedQuery) {
       const fold = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
       const words = fold(debouncedQuery).split(/\s+/).filter(Boolean);
       return base.filter((e) => {
@@ -1122,9 +1141,9 @@ export function PlanSwipeFeed({
       });
     }
     return base;
-  }, [searchOpen, debouncedQuery, typeFilter, discover.events, topPicks, tr]);
+  }, [debouncedQuery, typeFilter, discover.events, topPicks, tr]);
   // The filter belongs to the list it was chosen on: a new search or another city starts at the top picks again.
-  useEffect(() => { setTypeFilter(null); }, [myCity, discover.run?.ran_at]);
+  useEffect(() => { setTypeFilter(null); setQuery(""); setDebouncedQuery(""); }, [myCity, discover.run?.ran_at]);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   /* Re-sort whenever plans or myCity changes so enriched data (e.g. promo_video_url)
@@ -1208,13 +1227,45 @@ export function PlanSwipeFeed({
     requestAnimationFrame(() => {
       const el = scrollRef.current;
       const idx = loopedForTrackingRef.current.findIndex((it) => it.kind === kind);
-      if (el && el.clientHeight && idx >= 0) el.scrollTo({ top: idx * el.clientHeight });
+      if (el && el.clientHeight && idx >= 0) { anchorIdxRef.current = idx; el.scrollTo({ top: idx * el.clientHeight }); }
     });
   }, []);
+
+  // Keep the anchored card in view while the keyboard slides in or out (and for a moment after the search closes).
+  useEffect(() => {
+    if (searchOpen) { setAnchorOn(true); return; }
+    if (!anchorOn) return;
+    const id = setTimeout(() => setAnchorOn(false), 800);
+    return () => clearTimeout(id);
+  }, [searchOpen, anchorOn]);
+  useEffect(() => { if (!searchOpen && !anchorOn) setFrozenH(null); }, [searchOpen, anchorOn]);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!anchorOn || !el) { anchorIdxRef.current = null; return; }
+    if (anchorIdxRef.current == null) anchorIdxRef.current = Math.round(el.scrollTop / (el.clientHeight || 1));
+    const ro = new ResizeObserver(() => {
+      const a = anchorIdxRef.current;
+      if (a != null && el.clientHeight) el.scrollTop = a * el.clientHeight;
+    });
+    ro.observe(el);
+    // A swipe by the person while searching moves the anchor to where they land.
+    const onTouchEnd = () => setTimeout(() => { if (el.clientHeight) anchorIdxRef.current = Math.round(el.scrollTop / el.clientHeight); }, 400);
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    return () => { ro.disconnect(); el.removeEventListener("touchend", onTouchEnd); };
+  }, [anchorOn]);
   useEffect(() => {
     if (searchOpen && (debouncedQuery || typeFilter)) goToDiscover("discover-event");
   }, [searchOpen, debouncedQuery, typeFilter, goToDiscover]);
-  const closeSearch = () => { setSearchOpen(false); setQuery(""); setDebouncedQuery(""); setTypeFilter(null); goToDiscover("discover-cta"); };
+  // Open: the feed's height is frozen first (the keyboard shrinks the screen), then the field takes focus in the same tap.
+  const openSearch = () => {
+    if (!searchOpen) { setFrozenH(feedRootRef.current?.offsetHeight ?? null); setSearchOpen(true); }
+    searchInputRef.current?.focus();
+  };
+  // "N events found" was tapped: close the search but keep the filter, and go to the first of those events in the feed.
+  const applySearch = () => { searchInputRef.current?.blur(); setSearchOpen(false); goToDiscover("discover-event"); };
+  const filterActive = !!(debouncedQuery || typeFilter);
+  const filterLabel = [typeFilter ? tr(`discover.cat.${typeFilter}`, typeFilter) : "", debouncedQuery].filter(Boolean).join(" · ");
+  const closeSearch = () => { searchInputRef.current?.blur(); setSearchOpen(false); setQuery(""); setDebouncedQuery(""); setTypeFilter(null); goToDiscover("discover-cta"); };
 
   const loopedRef = useRef(looped);
   useEffect(() => {
@@ -1367,7 +1418,7 @@ export function PlanSwipeFeed({
   return (
     <>
       {/* Full-screen overlay (or inline fill when inline=true) */}
-      <div className={inline ? "relative w-full h-full bg-black" : "fixed inset-0 z-50 bg-black"}>
+      <div ref={feedRootRef} className={inline ? "relative w-full h-full bg-black" : "fixed inset-0 z-50 bg-black"} style={frozenH ? { height: frozenH, minHeight: frozenH, maxHeight: frozenH } : undefined}>
         {/* Back arrow — closes the feed, which reveals whatever was showing
             underneath (list or map), since neither view's own state changes
             while the feed is open. */}
@@ -1386,59 +1437,109 @@ export function PlanSwipeFeed({
           </button>
         )}
 
-        {/* Search the saved "Find on the web" events. Floats at the top right of the feed (it does not scroll with the cards) whenever that list exists. */}
-        {showDiscover && discover.events.length > 0 && !searchOpen && (
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            aria-label={tr("discover.searchLabel", "Search events")}
-            className="absolute right-3 z-20 w-11 h-11 flex items-center justify-center text-black active:scale-90 transition-transform"
-            style={{ top: inline ? "0.5rem" : "calc(env(safe-area-inset-top, 0px) + 4rem)", filter: "drop-shadow(0 0 3px rgba(255,255,255,0.95))" }}
-          >
-            <Search className="w-7 h-7" strokeWidth={2.6} />
-          </button>
-        )}
-        {searchOpen && (
-          <div className="absolute inset-x-4 z-30" style={{ top: inline ? "0.75rem" : "calc(env(safe-area-inset-top, 0px) + 0.75rem)" }}>
-            <div className="flex items-center gap-2 rounded-full bg-white shadow-xl px-4 h-11">
-              <Search className="w-4 h-4 text-gray-500 flex-shrink-0" />
-              <input
-                autoFocus
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={tr("discover.searchPlaceholder", "Search events, places, kinds")}
-                enterKeyHint="search"
-                className="flex-1 min-w-0 bg-transparent outline-none text-sm text-gray-900 placeholder:text-gray-400"
+        {/* Search the saved "Find on the web" events. A small glass pill at the top right (it does not scroll with the cards):
+            tap it and it unfolds into the text field. Tapping outside cancels; tapping "N events found" (or Return)
+            closes the search and keeps the filter, so the feed shows only those events. */}
+        {showDiscover && discover.events.length > 0 && (
+          <>
+            {searchOpen && (
+              <div
+                className="absolute inset-0 z-20"
+                onClick={closeSearch}
+                aria-hidden="true"
+                style={{ background: "rgba(0,0,0,0.28)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)" }}
               />
-              <button type="button" onClick={closeSearch} aria-label={tr("discover.searchClose", "Close search")} className="flex-shrink-0 text-gray-500">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            {typeCounts.length >= 2 && (
-              <div className="mt-3 flex flex-wrap justify-center gap-2">
-                {[{ name: null as string | null }, ...typeCounts].map((c) => {
-                  const active = (c.name ?? null) === typeFilter;
-                  return (
-                    <button
-                      key={c.name ?? "all"}
-                      type="button"
-                      onClick={() => setTypeFilter(c.name)}
-                      className={`px-3 py-1.5 rounded-full text-xs font-semibold shadow-md active:scale-95 transition-transform ${active ? "bg-black text-white" : "bg-white text-gray-900"}`}
-                    >
-                      {c.name ? `${CATEGORY_EMOJI[c.name] ?? "✨"} ${tr(`discover.cat.${c.name}`, c.name)}` : tr("discover.cat.all", "All")}
-                    </button>
-                  );
-                })}
+            )}
+            <div
+              className="absolute right-3 z-30"
+              style={{ top: inline ? "0.5rem" : "calc(env(safe-area-inset-top, 0px) + 4rem)", width: searchOpen ? "calc(100% - 1.5rem)" : filterActive ? "9.5rem" : "6.25rem", transition: "width 220ms ease" }}
+            >
+              <div
+                className="flex items-center overflow-hidden rounded-full"
+                role={searchOpen ? undefined : "button"}
+                aria-label={searchOpen ? undefined : tr("discover.searchLabel", "Search events")}
+                onClick={openSearch}
+                style={{
+                  background: searchOpen ? "rgba(28,28,30,0.78)" : "rgba(60,60,67,0.42)",
+                  backdropFilter: "blur(18px) saturate(1.4)", WebkitBackdropFilter: "blur(18px) saturate(1.4)",
+                  border: searchOpen ? "1.5px solid rgba(255,255,255,0.85)" : "1px solid rgba(255,255,255,0.4)",
+                  boxShadow: "0 4px 16px rgba(0,0,0,0.22), inset 0 1px 0 rgba(255,255,255,0.3)",
+                  height: searchOpen ? 44 : 34,
+                  transition: "background 220ms ease, border-color 220ms ease, height 220ms ease",
+                }}
+              >
+                <span className="flex shrink-0 items-center justify-center text-white" style={{ height: searchOpen ? 44 : 34, width: searchOpen ? 44 : 34 }}>
+                  <Search className={searchOpen ? "h-[22px] w-[22px]" : "h-[16px] w-[16px]"} strokeWidth={2.3} />
+                </span>
+                {!searchOpen && (
+                  <span className="min-w-0 flex-1 truncate pr-3 text-[13px] font-medium text-white" style={{ textShadow: "0 1px 2px rgba(0,0,0,0.35)" }}>
+                    {filterActive ? filterLabel : tr("discover.searchShort", "Search")}
+                  </span>
+                )}
+                <input
+                  ref={searchInputRef}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (shownEvents.length > 0) applySearch(); } }}
+                  placeholder={tr("discover.searchPlaceholder", "Search events")}
+                  enterKeyHint="search"
+                  tabIndex={searchOpen ? 0 : -1}
+                  aria-hidden={!searchOpen}
+                  className="h-full min-w-0 bg-transparent text-[16px] text-white caret-white outline-none placeholder:text-white/70"
+                  style={{ flex: searchOpen ? 1 : "0 0 0px", width: searchOpen ? undefined : 0, padding: searchOpen ? "0 16px 0 0" : 0, opacity: searchOpen ? 1 : 0, pointerEvents: searchOpen ? "auto" : "none", transition: "opacity 160ms ease" }}
+                />
               </div>
-            )}
-            {debouncedQuery && (
-              <p className="mt-2 text-center text-xs font-semibold text-white drop-shadow">
-                {shownEvents.length > 0
-                  ? tr("discover.searchCount", "{{count}} events found", { count: shownEvents.length })
-                  : tr("discover.searchNone", "No events match. Try another word")}
-              </p>
-            )}
-          </div>
+              {searchOpen && (
+                <>
+                  {kindChips.length >= 2 && (
+                    <div
+                      className="mt-3 flex w-full min-w-0 flex-nowrap gap-2 overflow-x-auto overflow-y-hidden pb-1 pr-6 [&::-webkit-scrollbar]:hidden"
+                      // The swipe stays inside this row (the cards behind it must not take it), and the right edge fades to show there is more.
+                      onTouchStart={(e) => e.stopPropagation()}
+                      onTouchMove={(e) => e.stopPropagation()}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      style={{
+                        scrollbarWidth: "none", WebkitOverflowScrolling: "touch", touchAction: "pan-x", overscrollBehaviorX: "contain",
+                        WebkitMaskImage: "linear-gradient(to right, #000 88%, transparent)", maskImage: "linear-gradient(to right, #000 88%, transparent)",
+                      }}
+                    >
+                      {[{ name: null as string | null, count: 1 }, ...kindChips].map((c) => {
+                        const active = (c.name ?? null) === typeFilter;
+                        return (
+                          <button
+                            key={c.name ?? "all"}
+                            type="button"
+                            onClick={() => setTypeFilter(c.name)}
+                            className={`shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold shadow-md active:scale-95 transition-transform ${active ? "bg-black text-white" : c.count === 0 ? "bg-white/70 text-gray-500" : "bg-white text-gray-900"}`}
+                          >
+                            {c.name ? `${CATEGORY_EMOJI[c.name] ?? "✨"} ${tr(`discover.cat.${c.name}`, c.name)}` : tr("discover.cat.all", "All")}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {filterActive && (
+                    shownEvents.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={applySearch}
+                        className="mx-auto mt-2 flex w-fit max-w-full items-center gap-1 rounded-full bg-black/75 px-4 py-2 text-sm font-semibold text-white shadow-lg active:scale-95 transition-transform"
+                      >
+                        {tr("discover.searchCount", "{{count}} events found", { count: shownEvents.length })}
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                    ) : (
+                      <p className="mx-auto mt-2 w-fit max-w-full rounded-full bg-black/60 px-3 py-1 text-center text-xs font-semibold text-white">
+                        {debouncedQuery
+                          ? tr("discover.searchNone", "No events match. Try another word")
+                          : tr("discover.noneOfKind", "No saved events of this kind this week")}
+                      </p>
+                    )
+                  )}
+                </>
+              )}
+            </div>
+          </>
         )}
 
         {/* Snap scroll container */}

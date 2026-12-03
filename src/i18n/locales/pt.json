@@ -105,7 +105,7 @@
     "sayHiBtn": "Dizer oi!",
     "swipeUpDown": "Deslize para cima/baixo",
     "itsToday": "Hoje!",
-    "shakeChooserTitle": "Agitaste!",
+    "shakeChooserTitle": "Estamos a agitar!",
     "shakeChooserSubtitle": "Do que tens vontade?",
     "shakeJoinActivity": "Juntar-me a {{activity}}",
     "shakeSeeActivities": "Ver o que há",
@@ -712,7 +712,7 @@
     "postLikeThis": "Publicar assim",
     "retake": "Regravar",
     "keepThis": "Manter ✓",
-    "useThisVideo": "Usar este vídeo",
+    "useThisVideo": "Ok",
     "videoUploading": "A enviar…",
     "free": "Grátis 🎉",
     "videoAdded": "🎬 Vídeo adicionado",
@@ -1184,10 +1184,12 @@
       "other": "Outros"
     },
     "searchLabel": "Pesquisar eventos",
-    "searchPlaceholder": "Pesquisar eventos, lugares, tipos",
+    "searchPlaceholder": "Pesquisar eventos",
     "searchClose": "Fechar pesquisa",
     "searchCount": "{{count}} eventos encontrados",
-    "searchNone": "Nenhum evento encontrado. Tente outra palavra"
+    "searchNone": "Nenhum evento encontrado. Tente outra palavra",
+    "noneOfKind": "Sem eventos guardados deste tipo esta semana",
+    "searchShort": "Pesquisar"
   },
   "alerts": {
     "title": "Alertas de eventos",
@@ -1200,10 +1202,11 @@
     "pushBlocked": "Ative as notificações do SHAKE nos Ajustes do celular para receber os alertas.",
     "needCity": "Escolha sua cidade primeiro",
     "saveFailed": "Não foi possível salvar. Tente de novo.",
-    "priceHint": "Primeiro mês grátis, depois US$ 1,99 por mês",
+    "priceHint": "Primeiro mês grátis, depois cobrança mensal",
     "subscribed": "Assinado",
     "subscribeCard": "Subscreve o SHAKE Alerts",
-    "off": "Desativados"
+    "off": "Desativados",
+    "priceHintLive": "Primeiro mês grátis, depois {{price}} por mês"
   },
   "alertsPaywall": {
     "title": "Alertas SHAKE",
@@ -1243,6 +1246,9 @@
     "confirmOffSub": "Deixarás de receber alertas. Continuas subscrito até cancelares nas definições do teu Apple ID.",
     "youllStop": "O que deixarás de receber",
     "confirm": "Confirmar",
-    "retry": "Tentar de novo"
+    "retry": "Tentar de novo",
+    "trialEnds": "O seu mês grátis termina em {{date}}; depois, {{price}} por mês.",
+    "renews": "Renova em {{date}} por {{price}} por mês.",
+    "endsOn": "A sua subscrição termina em {{date}}."
   }
 }

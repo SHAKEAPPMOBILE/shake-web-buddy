@@ -16,7 +16,7 @@ import manHead from "@/assets/onboarding/man-head.png";
 import { User, Lock, Eye, EyeOff, Mail, ArrowUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { isEmailPrefixName } from "@/lib/profileName";
-import { LanguageSelector } from "@/components/LanguageSelector";
+import { LanguagePill } from "@/components/LanguagePill";
 import { BirthdayPicker } from "@/components/BirthdayPicker";
 import { AvatarPicker, avatarOptions } from "@/components/AvatarPicker";
 import {
@@ -50,7 +50,6 @@ const STORAGE_NEED_PASSWORD = "shake_post_signup_set_password";
 
 /** Steps where we must not reset to "name" or navigate away — avoids races when `user` refreshes mid-wizard. */
 const AUTH_WIZARD_STEPS = new Set([
-  "language",
   "welcome",
   "name",
   "birthday",
@@ -231,7 +230,6 @@ async function signInWithOAuth(provider: 'google' | 'apple') {
 export default function Auth() {
   const { t } = useTranslation();
   const [step, setStep] = useState<
-    | "language"
     | "welcome"
     | "method"
     | "login"
@@ -249,17 +247,18 @@ export default function Auth() {
     | "social"
     | "avatar"
   >(() => {
-    // Only truly first-time visitors (no saved language preference yet) go
-    // through the language → welcome intro. Returning users, and anyone
-    // arriving via a deep link (password reset, signup confirmation — those
-    // routes are resolved by a separate effect right after mount), skip
-    // straight to the normal method screen.
+    // Only truly first-time visitors (no saved language preference yet) see
+    // the welcome intro. The language is detected from the phone, and the
+    // top-right LanguagePill changes it. Returning users, and anyone arriving
+    // via a deep link (password reset, signup confirmation — those routes are
+    // resolved by a separate effect right after mount), skip straight to the
+    // normal method screen.
     try {
       if (localStorage.getItem("shake-language")) return "method";
     } catch {
       /* ignore */
     }
-    return "language";
+    return "welcome";
   });
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -1187,31 +1186,12 @@ export default function Auth() {
     }
   };
 
-  // ── Isolated language step — shown once, before anything else, to
-  // first-time visitors only (see the `step` initializer above). Its own
-  // full screen so it never collides with the logo on the method screen. ──
-  if (step === "language") {
-    return (
-      <div className="h-[100dvh] bg-white flex flex-col items-center px-6 py-10">
-        <img src={logoShake} alt="SHAKE" className="h-16 w-16 mb-8" />
-        <h1 className="text-xl font-bold text-black text-center mb-1">
-          {t('auth.chooseLanguageTitle', 'Choose your language')}
-        </h1>
-        <p className="text-sm text-muted-foreground text-center mb-8">
-          {t('auth.chooseLanguageDesc', "You can always change this later in your profile.")}
-        </p>
-        <div className="flex-1 flex items-start justify-center w-full max-w-sm">
-          <LanguageSelector inline className="w-full max-w-[272px]" onDone={() => setStep("welcome")} />
-        </div>
-      </div>
-    );
-  }
-
   // ── Welcome step — shown once, right after language selection, fully in
   // the language the user just picked. ──────────────────────────────────────
   if (step === "welcome") {
     return (
       <div className="h-[100dvh] bg-white flex flex-col items-center justify-center px-6 py-10 text-center">
+        <LanguagePill />
         <img src={logoShake} alt="SHAKE" className="h-24 w-24 mb-8" />
         <h1 className="text-6xl font-handwritten font-normal text-black mb-3">
           {t('auth.welcomeScriptWord', 'Welcome')}
@@ -1237,22 +1217,22 @@ export default function Auth() {
       return (
         <div className="fixed inset-0 z-50 flex flex-col bg-background">
           <div
-            className="flex items-center gap-3 px-4 border-b border-border/40 shrink-0"
+            className="relative flex flex-col items-center gap-2 px-4 border-b border-border/40 shrink-0"
             style={{ paddingTop: "max(env(safe-area-inset-top, 0px), 16px)", paddingBottom: "12px" }}
           >
             <button
               type="button"
               onClick={goBackProfileStep}
-              className="p-2 -ml-2 text-muted-foreground hover:text-foreground transition-colors"
+              className="absolute left-2 p-2 text-muted-foreground hover:text-foreground transition-colors"
+              style={{ top: "max(env(safe-area-inset-top, 0px), 16px)" }}
               aria-label="Back"
             >
               <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
                 <path d="M12.5 15L7.5 10L12.5 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
               </svg>
             </button>
-            <div className="flex-1 flex justify-center">
-              <img src={logoShake} alt="SHAKE" className="h-8 w-auto object-contain" />
-            </div>
+            {/* The S stays centred; the progress bar sits below it so it can never run into it */}
+            <img src={logoShake} alt="SHAKE" className="h-8 w-auto object-contain" />
             <div className="flex gap-1 items-center">
               {PROFILE_STEPS.map((_, i) => (
                 <div
@@ -1300,22 +1280,22 @@ export default function Auth() {
       <div className="fixed inset-0 z-50 flex flex-col bg-background">
         {/* Header */}
         <div
-          className="flex items-center gap-3 px-4 border-b border-border/40 shrink-0"
+          className="relative flex flex-col items-center gap-2 px-4 border-b border-border/40 shrink-0"
           style={{ paddingTop: "max(env(safe-area-inset-top, 0px), 16px)", paddingBottom: "12px" }}
         >
           <button
             type="button"
             onClick={goBackProfileStep}
-            className="p-2 -ml-2 text-muted-foreground hover:text-foreground transition-colors"
+            className="absolute left-2 p-2 text-muted-foreground hover:text-foreground transition-colors"
+            style={{ top: "max(env(safe-area-inset-top, 0px), 16px)" }}
             aria-label="Back"
           >
             <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
               <path d="M12.5 15L7.5 10L12.5 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
             </svg>
           </button>
-          <div className="flex-1 flex justify-center">
-            <img src={logoShake} alt="SHAKE" className="h-8 w-auto object-contain" />
-          </div>
+          {/* The S stays centred; the progress bar sits below it so it can never run into it */}
+          <img src={logoShake} alt="SHAKE" className="h-8 w-auto object-contain" />
           {/* Step progress dots */}
           <div className="flex gap-1 items-center">
             {PROFILE_STEPS.map((_, i) => (
@@ -1607,6 +1587,7 @@ export default function Auth() {
 
   return (
     <div className="relative min-h-screen w-full flex flex-col bg-white overflow-hidden">
+      {step === 'method' && <LanguagePill />}
       {step === 'confirmation' && (
         <>
           <div className="pointer-events-none absolute inset-0 z-0">

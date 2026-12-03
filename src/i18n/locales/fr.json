@@ -105,7 +105,7 @@
     "sayHiBtn": "Dire bonjour !",
     "swipeUpDown": "Balayez vers le haut/bas",
     "itsToday": "Aujourd'hui !",
-    "shakeChooserTitle": "Vous avez secoué !",
+    "shakeChooserTitle": "On secoue !",
     "shakeChooserSubtitle": "Qu'avez-vous envie de faire ?",
     "shakeJoinActivity": "Rejoindre {{activity}}",
     "shakeSeeActivities": "Voir ce qui se passe",
@@ -712,7 +712,7 @@
     "postLikeThis": "Publier comme ça",
     "retake": "Reprendre",
     "keepThis": "Garder ✓",
-    "useThisVideo": "Utiliser cette vidéo",
+    "useThisVideo": "Ok",
     "videoUploading": "Téléchargement…",
     "free": "Gratuit 🎉",
     "videoAdded": "🎬 Vidéo ajoutée",
@@ -1184,10 +1184,12 @@
       "other": "Autre"
     },
     "searchLabel": "Rechercher des événements",
-    "searchPlaceholder": "Événements, lieux, types…",
+    "searchPlaceholder": "Rechercher des événements",
     "searchClose": "Fermer la recherche",
     "searchCount": "{{count}} événements trouvés",
-    "searchNone": "Aucun événement trouvé. Essayez un autre mot"
+    "searchNone": "Aucun événement trouvé. Essayez un autre mot",
+    "noneOfKind": "Aucun événement enregistré de ce type cette semaine",
+    "searchShort": "Rechercher"
   },
   "alerts": {
     "title": "Alertes d'événements",
@@ -1200,10 +1202,11 @@
     "pushBlocked": "Activez les notifications de SHAKE dans les Réglages de votre téléphone pour recevoir les alertes.",
     "needCity": "Choisissez d'abord votre ville",
     "saveFailed": "Échec de l'enregistrement. Réessayez.",
-    "priceHint": "Premier mois offert, puis 1,99 $ par mois",
+    "priceHint": "Premier mois offert, puis facturation mensuelle",
     "subscribed": "Abonné",
     "subscribeCard": "S'abonner à SHAKE Alerts",
-    "off": "Désactivées"
+    "off": "Désactivées",
+    "priceHintLive": "Premier mois offert, puis {{price}} par mois"
   },
   "alertsPaywall": {
     "title": "Alertes SHAKE",
@@ -1243,6 +1246,9 @@
     "confirmOffSub": "Vous ne recevrez plus d'alertes. Vous restez abonné jusqu'à l'annulation dans les réglages de votre identifiant Apple.",
     "youllStop": "Ce que vous ne recevrez plus",
     "confirm": "Confirmer",
-    "retry": "Réessayer"
+    "retry": "Réessayer",
+    "trialEnds": "Votre mois offert se termine le {{date}}, puis {{price}} par mois.",
+    "renews": "Renouvellement le {{date}} à {{price}} par mois.",
+    "endsOn": "Votre abonnement se termine le {{date}}."
   }
 }

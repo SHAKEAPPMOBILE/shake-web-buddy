@@ -105,7 +105,7 @@
     "sayHiBtn": "挨拶する！",
     "swipeUpDown": "上下にスワイプ",
     "itsToday": "今日！",
-    "shakeChooserTitle": "シェイクしました！",
+    "shakeChooserTitle": "シェイク中！",
     "shakeChooserSubtitle": "何がしたい気分？",
     "shakeJoinActivity": "{{activity}}に参加",
     "shakeSeeActivities": "開催中のものを見る",
@@ -712,7 +712,7 @@
     "postLikeThis": "このまま投稿",
     "retake": "撮り直す",
     "keepThis": "これを使う ✓",
-    "useThisVideo": "この動画を使う",
+    "useThisVideo": "OK",
     "videoUploading": "アップロード中…",
     "free": "無料 🎉",
     "videoAdded": "🎬 動画追加済み",
@@ -1184,10 +1184,12 @@
       "other": "その他"
     },
     "searchLabel": "イベントを検索",
-    "searchPlaceholder": "イベント、場所、種類を検索",
+    "searchPlaceholder": "イベントを検索",
     "searchClose": "検索を閉じる",
     "searchCount": "{{count}}件のイベントが見つかりました",
-    "searchNone": "一致するイベントがありません。別の言葉をお試しください"
+    "searchNone": "一致するイベントがありません。別の言葉をお試しください",
+    "noneOfKind": "今週、この種類の保存済みイベントはありません",
+    "searchShort": "検索"
   },
   "alerts": {
     "title": "イベントアラート",
@@ -1200,10 +1202,11 @@
     "pushBlocked": "アラートを受け取るには、スマートフォンの設定でSHAKEの通知をオンにしてください。",
     "needCity": "先に都市を選んでください",
     "saveFailed": "保存できませんでした。もう一度お試しください。",
-    "priceHint": "最初の1か月は無料、その後は月額1.99ドル",
+    "priceHint": "最初の1か月は無料、その後は月額課金",
     "subscribed": "登録済み",
     "subscribeCard": "SHAKE Alertsを購読する",
-    "off": "オフ"
+    "off": "オフ",
+    "priceHintLive": "最初の1か月は無料、その後は月額{{price}}"
   },
   "alertsPaywall": {
     "title": "SHAKEアラート",
@@ -1243,6 +1246,9 @@
     "confirmOffSub": "アラートが届かなくなります。Apple IDの設定で解約するまで購読は続きます。",
     "youllStop": "届かなくなるもの",
     "confirm": "確認",
-    "retry": "もう一度試す"
+    "retry": "もう一度試す",
+    "trialEnds": "無料期間は{{date}}に終了し、その後は月額{{price}}です。",
+    "renews": "{{date}}に月額{{price}}で更新されます。",
+    "endsOn": "サブスクリプションは{{date}}に終了します。"
   }
 }

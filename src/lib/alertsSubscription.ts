@@ -54,6 +54,19 @@ export async function hasAlertsSubscription(): Promise<boolean> {
   } catch { return false; }
 }
 
+export interface AlertsSubInfo { trial: boolean; expires: string | null; willRenew: boolean }
+
+/** Details of the active alerts subscription (free month or paid, when it ends or renews). Null when there is none. */
+export async function getAlertsSubscriptionInfo(): Promise<AlertsSubInfo | null> {
+  if (!alertsBillingHere() || !isRevenueCatReady()) return null;
+  try {
+    const { customerInfo } = await Purchases.getCustomerInfo();
+    const e = customerInfo.entitlements?.active?.["Alerts"];
+    if (!e) return null;
+    return { trial: String(e.periodType).toUpperCase() === "TRIAL", expires: e.expirationDate ?? null, willRenew: !!e.willRenew };
+  } catch { return null; }
+}
+
 export type PurchaseResult = { ok: true } | { ok: false; cancelled: boolean; detail?: string };
 
 /** Starts the subscription (the App Store sheet shows the free month and the price). */

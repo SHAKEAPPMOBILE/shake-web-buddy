@@ -26,6 +26,8 @@ import { ShakeGlassDialog } from "@/components/ShakeGlassDialog";
 import { EmojiShine } from "@/components/EmojiShine";
 import { getDisplayAvatarUrl } from "@/lib/avatar";
 import { getTimeOfDayGradient } from "@/lib/timeOfDayGradient";
+import { bubbleStyle } from "@/components/PlusBubble";
+import { RainbowBurst } from "@/components/RainbowBurst";
 
 
 // Fixed carousel order mirrors the useMemo fixedOrder inside HomeTab.
@@ -322,6 +324,26 @@ export function HomeTab({ onSelectActivity, onConfirmActivity, showActivities = 
 
     return orderedItems;
   }, [t]);
+
+  // The idle home's circle keeps coming back to the 🤝, with a kind smile and the cool 😎 between; the disco ball
+  // only joins at night. Held still for anyone who asked their phone for less motion.
+  const idleFaces = useMemo(() => {
+    const hour = new Date().getHours();
+    const night = hour >= 19 || hour < 6;
+    return ["🤝", "😊", "🤝", "😎", ...(night ? ["🤝", "🪩"] : [])];
+  }, []);
+  const [idleFace, setIdleFace] = useState(0);
+  // Each press re-mounts a rainbow burst (see .rainbow-burst in index.css); the screen change waits a beat so the burst is seen.
+  type Burst = { n: number; x: number; y: number };
+  const [burst, setBurst] = useState<Burst | null>(null);
+  // Where on screen the pressed button is, so the burst radiates from its centre.
+  const burstAt = (el: HTMLElement): Burst => { const r = el.getBoundingClientRect(); return { n: Date.now(), x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+  const PRESS_DELAY_MS = 330; // the halo (320ms) is completely gone before the next screen opens
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const id = setTimeout(() => setIdleFace((i) => (i + 1) % idleFaces.length), idleFaces[idleFace] === "🤝" ? 3200 : 2200);
+    return () => clearTimeout(id);
+  }, [idleFace, idleFaces]);
 
   // ── Shake quick-confirm handler ──────────────────────────────────────────────
   // Called by the devicemotion listener via handleShakeGestureRef.
@@ -860,6 +882,7 @@ export function HomeTab({ onSelectActivity, onConfirmActivity, showActivities = 
   return (
     <>
       {/* Carousel Overlay - Fixed fullscreen, no scroll, perfectly centered */}
+      {burst && <RainbowBurst key={`home-${burst.n}`} x={burst.x} y={burst.y} />}
       {showActivities && (
         <div
           className="fixed inset-x-0 top-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] z-40 flex items-center justify-center backdrop-blur-md"
@@ -942,12 +965,16 @@ export function HomeTab({ onSelectActivity, onConfirmActivity, showActivities = 
                 <div className="flex items-center justify-center w-full max-w-sm mx-auto">
                   <div className="relative shrink-0">
                     <div
-                      className="w-32 h-32 rounded-full bg-card flex items-center justify-center shadow-2xl cursor-pointer transition-transform hover:scale-105 animate-float"
-                      onPointerDown={() => {
+                      className="rainbow-btn relative w-32 h-32 rounded-full flex items-center justify-center cursor-pointer transition-transform hover:scale-105 animate-float"
+                      // Raised like the + in the tab bar: a soft shadow below makes it look lifted off the page.
+                      style={bubbleStyle}
+                      onPointerDown={(e) => {
                         tappedActivityRef.current = CAROUSEL_ITEMS[currentActivityIndex] ?? null;
+                        setBurst(burstAt(e.currentTarget));
                       }}
-                      onClick={handleActivitySelect}
+                      onClick={() => { window.setTimeout(handleActivitySelect, PRESS_DELAY_MS); }}
                     >
+                      <span className="press-inner flex h-full w-full items-center justify-center">
                       {currentActivity?.isDiscover ? (
                         <SpinningGlobe spinning={false} className="w-full h-full" />
                       ) : currentActivity?.icon ? (
@@ -965,6 +992,10 @@ export function HomeTab({ onSelectActivity, onConfirmActivity, showActivities = 
                           enabled={currentActivity?.id === "propose-plan"}
                         />
                       )}
+                      </span>
+                      {/* The same light streak that sweeps across the + in the tab bar */}
+                      <span className="glass-glint" aria-hidden="true" />
+                      
                     </div>
                   </div>
 
@@ -1141,10 +1172,25 @@ export function HomeTab({ onSelectActivity, onConfirmActivity, showActivities = 
         {/* Center Area - Circle with Handshake */}
         <div className="relative my-8 flex flex-col items-center justify-center">
           <div
-            onClick={onOpenActivities}
-            className="w-32 h-32 rounded-full bg-card flex items-center justify-center shadow-lg cursor-pointer transition-all hover:scale-105"
+            onClick={() => { window.setTimeout(() => onOpenActivities?.(), PRESS_DELAY_MS); }}
+            onPointerDown={(e) => setBurst(burstAt(e.currentTarget))}
+            className="rainbow-btn relative w-32 h-32 rounded-full flex items-center justify-center cursor-pointer transition-all hover:scale-105"
+            style={bubbleStyle}
           >
-            <span className="text-5xl">🤝</span>
+            <span className="press-inner absolute inset-0">
+            {idleFaces.map((emoji, i) => (
+              <span
+                key={`${emoji}-${i}`}
+                aria-hidden={i !== idleFace}
+                className="absolute inset-0 flex items-center justify-center text-5xl transition-all duration-700 ease-out"
+                style={{ opacity: i === idleFace ? 1 : 0, transform: i === idleFace ? "scale(1)" : "scale(0.85)" }}
+              >
+                {emoji}
+              </span>
+            ))}
+            </span>
+            <span className="glass-glint" aria-hidden="true" />
+            
           </div>
         </div>
 
@@ -1181,7 +1227,7 @@ export function HomeTab({ onSelectActivity, onConfirmActivity, showActivities = 
         const joinable = !!smart && !smart.isProposePlan && !smart.isMatchMeUp && !smart.isDiscover;
         return (
           <ShakeGlassDialog onClose={() => setShowShakeChooser(false)} icon="📳">
-              <h2 className="text-xl font-bold text-gray-900">{t("home.shakeChooserTitle", "You shook it!")}</h2>
+              <h2 className="text-xl font-bold text-gray-900">{t("home.shakeChooserTitle", "We're shaking!")}</h2>
               <p className="text-sm text-gray-600 mb-1">{t("home.shakeChooserSubtitle", "What do you feel like?")}</p>
               <button
                 type="button"

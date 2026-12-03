@@ -105,7 +105,7 @@
     "sayHiBtn": "Hallo sagen!",
     "swipeUpDown": "Nach oben/unten wischen",
     "itsToday": "Heute!",
-    "shakeChooserTitle": "Du hast geschüttelt!",
+    "shakeChooserTitle": "Wir shaken!",
     "shakeChooserSubtitle": "Worauf hast du Lust?",
     "shakeJoinActivity": "{{activity}} beitreten",
     "shakeSeeActivities": "Sieh, was los ist",
@@ -712,7 +712,7 @@
     "postLikeThis": "So posten",
     "retake": "Erneut aufnehmen",
     "keepThis": "Behalten ✓",
-    "useThisVideo": "Dieses Video verwenden",
+    "useThisVideo": "Ok",
     "videoUploading": "Wird hochgeladen…",
     "free": "Kostenlos 🎉",
     "videoAdded": "🎬 Video hinzugefügt",
@@ -1184,10 +1184,12 @@
       "other": "Sonstiges"
     },
     "searchLabel": "Events suchen",
-    "searchPlaceholder": "Events, Orte, Arten suchen",
+    "searchPlaceholder": "Events suchen",
     "searchClose": "Suche schließen",
     "searchCount": "{{count}} Events gefunden",
-    "searchNone": "Keine Events gefunden. Versuch ein anderes Wort"
+    "searchNone": "Keine Events gefunden. Versuch ein anderes Wort",
+    "noneOfKind": "Diese Woche keine gespeicherten Events dieser Art",
+    "searchShort": "Suchen"
   },
   "alerts": {
     "title": "Event-Alarme",
@@ -1200,10 +1202,11 @@
     "pushBlocked": "Aktiviere Mitteilungen für SHAKE in den Einstellungen deines Telefons, um die Push-Alarme zu erhalten.",
     "needCity": "Wähle zuerst deine Stadt",
     "saveFailed": "Speichern fehlgeschlagen. Versuch es erneut.",
-    "priceHint": "Erster Monat gratis, danach 1,99 $ pro Monat",
+    "priceHint": "Erster Monat gratis, danach monatliche Abrechnung",
     "subscribed": "Abonniert",
     "subscribeCard": "SHAKE Alerts abonnieren",
-    "off": "Aus"
+    "off": "Aus",
+    "priceHintLive": "Erster Monat gratis, danach {{price}} pro Monat"
   },
   "alertsPaywall": {
     "title": "SHAKE Alerts",
@@ -1243,6 +1246,9 @@
     "confirmOffSub": "Du erhältst keine Alerts mehr. Dein Abo bleibt aktiv, bis du es in den Apple-ID-Einstellungen kündigst.",
     "youllStop": "Das erhältst du nicht mehr",
     "confirm": "Bestätigen",
-    "retry": "Erneut versuchen"
+    "retry": "Erneut versuchen",
+    "trialEnds": "Dein Gratismonat endet am {{date}}, danach {{price}} pro Monat.",
+    "renews": "Verlängert sich am {{date}} für {{price}} pro Monat.",
+    "endsOn": "Dein Abo endet am {{date}}."
   }
 }

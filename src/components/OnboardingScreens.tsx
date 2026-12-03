@@ -16,6 +16,14 @@ const SCREENS = [
   { image: screen3, titleKey: "tourHangoutTitle", titleNamedKey: "tourHangoutTitleNamed", subtitleKey: "tourHangoutSubtitle" },
 ];
 
+// One eye per illustration winks now and then. Positions are in the source image's own pixels (900 wide, the top 820 shown);
+// the lid is a small disc in the fur / skin colour that closes and opens over the eye. `arc` draws the closed-eye line on the man's skin.
+const WINKS: { x: number; y: number; r: number; color: string; arc?: boolean; delay: string }[] = [
+  { x: 435, y: 534, r: 26, color: "#17171d", delay: "0.6s" },   // the cat's right eye
+  { x: 332, y: 547, r: 11, color: "#7f4431", delay: "1.4s" },   // the dog's left eye
+  { x: 435, y: 460, r: 24, color: "#dc9460", arc: true, delay: "1s" }, // the man winks behind his glasses
+];
+
 /** Minimum horizontal drag (px) to register as a swipe. */
 const SWIPE_THRESHOLD = 40;
 
@@ -88,6 +96,22 @@ export function OnboardingScreens({ onComplete, userName }: OnboardingScreensPro
               )}
             />
           ))}
+          {/* The wink: only on the illustration being shown */}
+          <span
+            key={`wink-${current}`}
+            aria-hidden="true"
+            className="onb-wink"
+            style={{
+              left: `${((WINKS[current].x - WINKS[current].r) / 900) * 100}%`,
+              top: `${((WINKS[current].y - WINKS[current].r) / 820) * 100}%`,
+              width: `${((WINKS[current].r * 2) / 900) * 100}%`,
+              aspectRatio: "1",
+              background: WINKS[current].color,
+              animationDelay: WINKS[current].delay,
+            }}
+          >
+            {WINKS[current].arc && <i className="onb-wink-arc" />}
+          </span>
         </div>
 
       {/* Text + controls — sits on the same warm background as the illustration */}

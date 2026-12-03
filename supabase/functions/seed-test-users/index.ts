@@ -777,6 +777,78 @@ Deno.serve(async (req) => {
     }
   }
 
+  // Blocked users: every block between two people, with why (the reason the blocker gave in their report, if they filed one).
+  if (requestAction === "list-blocks") {
+    try {
+      const { data: blocks, error: blockError } = await supabaseAdmin
+        .from("user_blocks")
+        .select("id, blocker_id, blocked_id, created_at")
+        .order("created_at", { ascending: false })
+        .limit(1000);
+      if (blockError) throw blockError;
+      const rows = blocks ?? [];
+      if (rows.length === 0) {
+        return new Response(JSON.stringify({ success: true, blocks: [] }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+      const blockedIds = [...new Set(rows.map((b) => b.blocked_id))];
+      const allIds = [...new Set(rows.flatMap((b) => [b.blocker_id, b.blocked_id]))];
+
+      const { data: reports } = await supabaseAdmin
+        .from("user_reports")
+        .select("reporter_id, reported_user_id, reason, description, created_at")
+        .in("reported_user_id", blockedIds);
+      const { data: profiles } = await supabaseAdmin.from("profiles").select("user_id, name, avatar_url").in("user_id", allIds);
+      const { data: privateProfiles } = await supabaseAdmin.from("profiles_private").select("user_id, billing_email").in("user_id", allIds);
+      const nameOf = new Map((profiles ?? []).map((p) => [p.user_id, p]));
+      const emailOf = new Map((privateProfiles ?? []).map((p) => [p.user_id, p.billing_email]));
+
+      const blockedByCount = new Map<string, number>();
+      rows.forEach((b) => blockedByCount.set(b.blocked_id, (blockedByCount.get(b.blocked_id) ?? 0) + 1));
+      const reportCount = new Map<string, number>();
+      (reports ?? []).forEach((r) => reportCount.set(r.reported_user_id, (reportCount.get(r.reported_user_id) ?? 0) + 1));
+
+      const out = rows.map((b) => {
+        const report = (reports ?? []).find((r) => r.reporter_id === b.blocker_id && r.reported_user_id === b.blocked_id);
+        return {
+          id: b.id,
+          created_at: b.created_at,
+          blocked_id: b.blocked_id,
+          blocked_name: nameOf.get(b.blocked_id)?.name ?? null,
+          blocked_email: emailOf.get(b.blocked_id) ?? null,
+          blocked_avatar: nameOf.get(b.blocked_id)?.avatar_url ?? null,
+          blocker_id: b.blocker_id,
+          blocker_name: nameOf.get(b.blocker_id)?.name ?? null,
+          blocker_email: emailOf.get(b.blocker_id) ?? null,
+          reason: report ? String(report.reason) : null,        // null: they blocked without filing a report
+          description: report?.description ?? null,
+          times_blocked: blockedByCount.get(b.blocked_id) ?? 1,  // how many people have blocked this person
+          times_reported: reportCount.get(b.blocked_id) ?? 0,    // how many people have reported this person
+        };
+      });
+      return new Response(JSON.stringify({ success: true, blocks: out }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    } catch (err) {
+      console.error("[ADMIN] list-blocks error:", err);
+      return new Response(JSON.stringify({ error: err instanceof Error ? err.message : "Unknown error" }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+  }
+
+  // Unblock: removes one block, so the blocker sees that person again.
+  if (requestAction === "unblock") {
+    try {
+      const blockId = requestBody.blockId as string;
+      if (!blockId || !/^[0-9a-f-]{36}$/i.test(blockId)) {
+        return new Response(JSON.stringify({ error: "A valid blockId is required" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+      const { error: delError } = await supabaseAdmin.from("user_blocks").delete().eq("id", blockId);
+      if (delError) throw delError;
+      console.log("[ADMIN] unblock: removed block", blockId);
+      return new Response(JSON.stringify({ success: true }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    } catch (err) {
+      console.error("[ADMIN] unblock error:", err);
+      return new Response(JSON.stringify({ error: err instanceof Error ? err.message : "Unknown error" }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+  }
+
   if (requestAction === "list-verifications") {
     try {
       console.log("[ADMIN] list-verifications: fetching verification data");

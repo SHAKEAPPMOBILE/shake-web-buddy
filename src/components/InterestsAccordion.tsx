@@ -51,11 +51,13 @@ export function InterestsAccordion({
               type="button"
               onClick={() => setActiveCategory(isActive ? null : category.name)}
               className={cn(
-                "px-3 py-1.5 rounded-full text-sm font-medium border transition-colors",
+                "px-3 py-1.5 rounded-full text-sm font-medium border transition-all duration-200",
                 // Groups are black, so blue stays for the interests themselves.
                 isActive
                   ? "bg-gray-900 text-white border-gray-900"
-                  : "bg-background text-foreground border-border hover:border-gray-400"
+                  : "bg-background text-foreground border-border hover:border-gray-400",
+                // A group is open: the others fade and blur so the open one stands out (they still work as buttons).
+                activeCategory && !isActive && "opacity-40 blur-[1.5px]"
               )}
             >
               {category.name}

@@ -43,9 +43,11 @@ export interface TicketCounts {
 
 /** Joined people and how many of them have been scanned in. Hosts and co-hosts only (the table's read policy). */
 export async function getTicketCounts(activityId: string): Promise<TicketCounts> {
-  const [attendance, scanned] = await Promise.all([
+  const [attendance, scanned, guests] = await Promise.all([
     table("plan_attendance").select("attendees").eq("activity_id", activityId).maybeSingle(),
     table("plan_tickets").select("id", { count: "exact", head: true }).eq("activity_id", activityId).not("checked_in_at", "is", null),
+    // Guests who bought a ticket with no account are scanned too (host/co-host only; guest_joins has no read policy).
+    rpc("guest_checkin_count", { p_activity_id: activityId }),
   ]);
-  return { attendees: attendance.data?.attendees ?? 0, checkedIn: scanned.count ?? 0 };
+  return { attendees: attendance.data?.attendees ?? 0, checkedIn: (scanned.count ?? 0) + (typeof guests.data === "number" ? guests.data : 0) };
 }

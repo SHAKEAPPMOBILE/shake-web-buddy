@@ -81,7 +81,7 @@ serve(async (req) => {
       if (activity.capacity) {
         const [{ count: realCount }, { count: guestCount }] = await Promise.all([
           supabase.from("activity_joins").select("id", { count: "exact", head: true }).eq("activity_id", activityId),
-          supabase.from("guest_joins").select("id", { count: "exact", head: true }).eq("activity_id", activityId),
+          supabase.from("guest_joins").select("id", { count: "exact", head: true }).eq("activity_id", activityId).is("claimed_by", null),
         ]);
         if ((realCount ?? 0) + (guestCount ?? 0) >= activity.capacity) {
           return new Response(JSON.stringify({ error: "This plan is full" }), {

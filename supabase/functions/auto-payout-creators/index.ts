@@ -61,7 +61,15 @@ serve(async (req) => {
         .select("amount_paid_cents")
         .eq("activity_id", activity.id);
 
-      const paidParticipants = activityJoins?.length || 0;
+      // Paid tickets bought with no account (still unclaimed; a claimed one already sits in activity_joins above).
+      const { data: guestTickets } = await supabase
+        .from("guest_joins")
+        .select("amount_paid_cents")
+        .eq("activity_id", activity.id)
+        .is("claimed_by", null)
+        .not("amount_paid_cents", "is", null);
+
+      const paidParticipants = (activityJoins?.length || 0) + (guestTickets?.length || 0);
       if (paidParticipants === 0) {
         continue;
       }
@@ -73,7 +81,7 @@ serve(async (req) => {
       const unitAmount = parsePriceAmount(activity.price_amount || "");
       const gross = (activityJoins || []).reduce((sum, join) => {
         return sum + (typeof join.amount_paid_cents === "number" ? join.amount_paid_cents / 100 : unitAmount);
-      }, 0);
+      }, 0) + (guestTickets || []).reduce((sum, g) => sum + (g.amount_paid_cents ?? 0) / 100, 0);
       const net = Math.round(gross * 0.85 * 100) / 100; // 85% after platform fee
 
       if (net <= 0) continue;

@@ -105,7 +105,7 @@
     "sayHiBtn": "打个招呼！",
     "swipeUpDown": "上下滑动",
     "itsToday": "就是今天！",
-    "shakeChooserTitle": "摇一摇成功！",
+    "shakeChooserTitle": "摇起来！",
     "shakeChooserSubtitle": "你想做什么？",
     "shakeJoinActivity": "加入{{activity}}",
     "shakeSeeActivities": "看看有什么",
@@ -712,7 +712,7 @@
     "postLikeThis": "就这样发布",
     "retake": "重新录制",
     "keepThis": "保留 ✓",
-    "useThisVideo": "使用此视频",
+    "useThisVideo": "好",
     "videoUploading": "上传中…",
     "free": "免费 🎉",
     "videoAdded": "🎬 视频已添加",
@@ -1184,10 +1184,12 @@
       "other": "其他"
     },
     "searchLabel": "搜索活动",
-    "searchPlaceholder": "搜索活动、地点、类型",
+    "searchPlaceholder": "搜索活动",
     "searchClose": "关闭搜索",
     "searchCount": "找到 {{count}} 个活动",
-    "searchNone": "没有匹配的活动，换个词试试"
+    "searchNone": "没有匹配的活动，换个词试试",
+    "noneOfKind": "本周没有此类已保存的活动",
+    "searchShort": "搜索"
   },
   "alerts": {
     "title": "活动提醒",
@@ -1200,10 +1202,11 @@
     "pushBlocked": "请在手机设置中开启 SHAKE 的通知，以接收推送提醒。",
     "needCity": "请先选择你的城市",
     "saveFailed": "保存失败，请重试。",
-    "priceHint": "首月免费，之后每月 1.99 美元",
+    "priceHint": "首月免费，之后按月收费",
     "subscribed": "已订阅",
     "subscribeCard": "订阅 SHAKE Alerts",
-    "off": "已关闭"
+    "off": "已关闭",
+    "priceHintLive": "首月免费，之后每月 {{price}}"
   },
   "alertsPaywall": {
     "title": "SHAKE 提醒",
@@ -1243,6 +1246,9 @@
     "confirmOffSub": "你将不再收到提醒。在 Apple ID 设置中取消之前，订阅仍然有效。",
     "youllStop": "你将不再获得",
     "confirm": "确认",
-    "retry": "重试"
+    "retry": "重试",
+    "trialEnds": "免费月将于 {{date}} 结束，之后每月 {{price}}。",
+    "renews": "将于 {{date}} 以每月 {{price}} 续订。",
+    "endsOn": "订阅将于 {{date}} 结束。"
   }
 }

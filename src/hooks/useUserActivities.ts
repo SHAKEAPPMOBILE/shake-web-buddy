@@ -23,6 +23,7 @@ export interface UserActivity {
   venue_lng?: number | null;
   promo_video_url?: string | null;
   promo_image_url?: string | null;
+  promo_image_urls?: string[] | null;
   promo_video_thumbnail_url?: string | null;
   description?: string | null;
   creator_name?: string;
@@ -35,6 +36,8 @@ export type PlanRecurrence = "weekly" | "biweekly" | "monthly";
 export interface PlanTicketRecurrence {
   requiresTicket?: boolean;
   recurrence?: PlanRecurrence | null;
+  /** Extra pictures after the cover (promoImageUrl). Only kept when the plan has a cover photo. */
+  imageUrls?: string[];
 }
 
 // The creator's own time zone, so a recurring 7pm plan stays at 7pm across daylight saving.
@@ -275,6 +278,7 @@ export function useUserActivities(city: string) {
       price_amount: priceAmount || null,
       promo_video_url: promoVideoUrl || null,
       promo_image_url: promoImageUrl || null,
+      promo_image_urls: promoImageUrl && extras?.imageUrls?.length ? extras.imageUrls.slice(0, 11) : [],
       promo_video_thumbnail_url: promoVideoThumbnailUrl || null,
       description: description?.trim() || null,
       audience: audience || "everyone",
@@ -351,7 +355,7 @@ export function useUserActivities(city: string) {
       // "none" clears it, otherwise it's replaced outright.
       media?:
         | { type: "video"; url: string; thumbnailUrl: string | null }
-        | { type: "image"; url: string }
+        | { type: "image"; url: string; extraUrls?: string[] }
         | { type: "none" };
     }
   ): Promise<boolean> => {
@@ -384,14 +388,17 @@ export function useUserActivities(city: string) {
         updateData.promo_video_url = updates.media.url;
         updateData.promo_video_thumbnail_url = updates.media.thumbnailUrl;
         updateData.promo_image_url = null;
+        updateData.promo_image_urls = [];
       } else if (updates.media.type === "image") {
         updateData.promo_image_url = updates.media.url;
+        updateData.promo_image_urls = (updates.media.extraUrls ?? []).slice(0, 11);
         updateData.promo_video_url = null;
         updateData.promo_video_thumbnail_url = null;
       } else {
         updateData.promo_video_url = null;
         updateData.promo_video_thumbnail_url = null;
         updateData.promo_image_url = null;
+        updateData.promo_image_urls = [];
       }
     }
 

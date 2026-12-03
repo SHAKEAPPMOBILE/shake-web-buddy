@@ -69,12 +69,27 @@ const CA_PROVINCES: Record<string, string> = { alberta: "AB", "british columbia"
 
 /** The city as Meetup wants it written: country code, and for the US and Canada the state, plus the city's own local name
  *  (so "Panama City" cannot be read as Panama City, Florida). Looked up with Photon (free, no key), biased to the coordinates. */
+/** Open-Meteo's free geocoder: Photon refuses the server's address (403), this one does not. Picks the match nearest to the given point. */
+async function openMeteoCity(city: string, lat?: number, lng?: number): Promise<{ name: string; cc: string; country: string; state: string; lat: number; lng: number } | null> {
+  try {
+    const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=8&language=en&format=json`, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(6000) });
+    if (!res.ok) return null;
+    const list = ((await res.json())?.results ?? []) as { name?: string; country_code?: string; country?: string; admin1?: string; latitude?: number; longitude?: number; feature_code?: string }[];
+    const ok = list.filter((r) => r.name && r.country_code && typeof r.latitude === "number" && typeof r.longitude === "number" && /^PPL/.test(r.feature_code ?? "PPL"));
+    if (!ok.length) return null;
+    const best = lat != null && lng != null ? ok.sort((a, b) => distanceKm(lat, lng, a.latitude!, a.longitude!) - distanceKm(lat, lng, b.latitude!, b.longitude!))[0] : ok[0];
+    if (lat != null && lng != null && distanceKm(lat, lng, best.latitude!, best.longitude!) > 60) return null; // a same-named city somewhere else
+    return { name: clean(best.name, 80) ?? "", cc: best.country_code!.toLowerCase(), country: clean(best.country, 60) ?? "", state: (best.admin1 ?? "").toLowerCase(), lat: best.latitude!, lng: best.longitude! };
+  } catch { return null; }
+}
+
 export async function meetupPlace(city: string, lat: number, lng: number): Promise<string | null> {
   try {
     const u = `https://photon.komoot.io/api/?q=${encodeURIComponent(city)}&lat=${lat}&lon=${lng}&limit=1&osm_tag=place:city`;
-    const res = await fetch(u, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(6000) });
-    if (!res.ok) return null;
-    const p = (await res.json())?.features?.[0]?.properties;
+    let p: { countrycode?: string; name?: string; state?: string } | null = null;
+    const res = await fetch(u, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(6000) }).catch(() => null);
+    if (res?.ok) p = (await res.json().catch(() => null))?.features?.[0]?.properties ?? null;
+    if (!p) { const m = await openMeteoCity(city, lat, lng); if (m) p = { countrycode: m.cc, name: m.name, state: m.state }; }
     const cc = typeof p?.countrycode === "string" ? p.countrycode.toLowerCase() : null;
     const name = clean(p?.name, 80);
     if (!cc || !name) return null;
@@ -87,10 +102,11 @@ export async function meetupPlace(city: string, lat: number, lng: number): Promi
 
 export async function geocodeCity(city: string): Promise<{ lat: number; lng: number } | null> {
   try {
-    const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(city)}&limit=1`, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(6000) });
-    if (!res.ok) return null;
-    const c = (await res.json())?.features?.[0]?.geometry?.coordinates;
-    return Array.isArray(c) && typeof c[0] === "number" ? { lat: c[1], lng: c[0] } : null;
+    const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(city)}&limit=1`, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(6000) }).catch(() => null);
+    const c = res?.ok ? (await res.json().catch(() => null))?.features?.[0]?.geometry?.coordinates : null;
+    if (Array.isArray(c) && typeof c[0] === "number") return { lat: c[1], lng: c[0] };
+    const m = await openMeteoCity(city);
+    return m ? { lat: m.lat, lng: m.lng } : null;
   } catch { return null; }
 }
 
@@ -271,6 +287,10 @@ export async function eventbriteSlugs(city: string, lat: number, lng: number): P
       if (s && !out.includes(s)) out.push(s);
     } catch { /* next */ }
   }
+  if (!out.length) {
+    const m = await openMeteoCity(city, lat, lng);
+    if (m) { const s = m.cc === "us" && US_STATES[m.state] ? `${US_STATES[m.state].toLowerCase()}--${slug(m.name)}` : m.country ? `${slug(m.country)}--${slug(m.name)}` : null; if (s) out.push(s); }
+  }
   return out;
 }
 
@@ -391,13 +411,13 @@ add("tech", ["Tech", "Gaming", "Science", "AI", "Startups", "Crypto", "Finance"]
 add("wellness", ["Yoga", "Fitness", "Meditation", "Mental Health", "Nutrition", "Gym", "Wellness", "Sleep", "Mindfulness"]);
 
 const CATEGORY_BY_WORD: [RegExp, string][] = [
-  [/concert|live music|dj|band|jazz|salsa|festival|orchestra|choir/, "music"],
-  [/yoga|meditat|mindful|wellness|breathwork|sound bath|retreat|pilates/, "wellness"],
-  [/startup|founder|tech|ai |developer|hack|crypto|web3|data/, "tech"],
-  [/food|dinner|brunch|wine|tasting|cook|chef|cocktail|coffee|market/, "food"],
-  [/party|club|nightlife|rooftop|karaoke|dance|social night/, "nightlife"],
-  [/hike|run|cycling|surf|climb|outdoor|trail|kayak|beach/, "outdoors"],
-  [/art|gallery|exhibit|film|cinema|photo|book|poetry|design|theatre|theater|teatro|opera|ballet|museum|museu|exposi|cultur/, "art"],
+  [/\b(?:concert|live music|dj|djs|band|jazz|salsa|bachata|festival|orchestra|choir|gig|recital|singer|karaoke night|sinfon|musica|music)/, "music"],
+  [/\b(?:yoga|meditat|mindful|wellness|breathwork|sound bath|retreat|pilates|fitness|wellbeing|well being|bem estar|sauna|ice bath)/, "wellness"],
+  [/\b(?:startups?|founders?|tech|ai|a i|gpt|llm|claude|chatgpt|developers?|devs?|hackathons?|hack|crypto|web3|blockchain|data|software|coding|code|program(?:ming|mers?)|python|javascript|react|saas|cloud|cyber|robot\w*|machine learning|engineer\w*|no code|product (?:managers?|builders?|club|meetup)|innovation|fintech|vc|venture|pitch)\b/, "tech"],
+  [/\b(?:food|dinner|brunch|wine|tasting|cook\w*|chef|cocktail|coffee|market|breakfast|lunch|pizza|vegan|gastro|degusta|jantar|almoco)/, "food"],
+  [/\b(?:party|parties|club|clubbing|nightlife|rooftop|karaoke|dance|dancing|social night|after ?party|festa|noite)/, "nightlife"],
+  [/\b(?:hike|hiking|run|running|cycling|bike|surf|climb\w*|outdoors?|trail|kayak|beach|sunset walk|walk|padel|sup|snorkel|dive|diving|sail\w*)\b/, "outdoors"],
+  [/\b(?:art|arts|gallery|exhibit\w*|film|cinema|photo\w*|books?|poetry|design\w*|theatre|theater|teatro|opera|ballet|museum|museu|exposi\w*|cultur\w*|writing|reading|craft|workshop)\b/, "art"],
 ];
 
 export function categoryFor(e: FreeEvent): string {
@@ -407,6 +427,11 @@ export function categoryFor(e: FreeEvent): string {
   if (e.tag) { const c = CATEGORY_BY_INTEREST[norm(e.tag)]; if (c) return c; }
   return "social";
 }
+
+/** One Meetup search per kind of event, run for everyone so every type filter has something to show. */
+// Specific enough that a hit for the search is that kind of event; "tech", "art" and "food" are too loose, so those are filed by what the title says.
+const SEED_HINTS = new Set(["yoga", "hiking", "live music"]);
+const KIND_SEEDS = ["tech", "yoga", "hiking", "live music", "art", "food", "language exchange"];
 
 /** Gather the free candidates: Luma's city feed, Ticketmaster and Eventbrite listings, plus one Meetup search per (a few of) the person's interests. */
 /** An extra place to look (the venue crawler's saved events): given the search, returns more candidates. */
@@ -448,6 +473,13 @@ export async function gatherFree(opts: { city: string; lat: number; lng: number;
   ];
   if (place) {
     keywords.forEach((k, i) => jobs.push(new Promise((r) => setTimeout(r, i * 250)).then(() => meetupEvents(place!, lat, lng, k, tz, from, to, cityNames).catch(() => []))));
+    // So the type filter is never empty just because someone never listed that interest: one search per kind they did not cover.
+    // These are not "their" interests, so they carry no tag (no ranking boost); the kind word rides in the hint so they are filed correctly.
+    const have = new Set(keywords.map(norm));
+    KIND_SEEDS.filter((k) => !have.has(norm(k))).forEach((k, i) => jobs.push(
+      new Promise((r) => setTimeout(r, (keywords.length + i) * 250)).then(() =>
+        meetupEvents(place!, lat, lng, k, tz, from, to, cityNames).then((list) => list.map((e) => ({ ...e, tag: null, hint: SEED_HINTS.has(k) ? [e.hint, k].filter(Boolean).join(" ") : e.hint }))).catch(() => [] as FreeEvent[])),
+    ));
   }
   return (await Promise.all(jobs)).flat();
 }
@@ -499,7 +531,7 @@ export function pickFree(all: FreeEvent[], interests: string[], max: number): Fr
 }
 
 /** A wider pool for the type filter: the soonest, best-matching few of every kind of event (not already picked). */
-export function pickByCategory(all: FreeEvent[], interests: string[], exclude: Set<string>, perCategory = 6): FreeEvent[] {
+export function pickByCategory(all: FreeEvent[], interests: string[], exclude: Set<string>, perCategory = 8): FreeEvent[] {
   const words = Array.from(new Set(interests.flatMap((i) => norm(i).split(" ")).filter((w) => w.length >= 4)));
   const seen = new Set<string>();
   const groups = new Map<string, { e: FreeEvent; s: number }[]>();

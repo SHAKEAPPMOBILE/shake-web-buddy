@@ -6,6 +6,7 @@ import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useEventAlerts } from "@/hooks/useEventAlerts";
 import { AlertsPaywall } from "@/components/AlertsPaywall";
+import { alertsBillingHere, loadAlertsProduct } from "@/lib/alertsSubscription";
 import { toast } from "@/lib/app-toast";
 
 function Switch({ on, onClick, disabled }: { on: boolean; onClick: () => void; disabled?: boolean }) {
@@ -30,6 +31,14 @@ export function EventAlerts() {
   const [paywall, setPaywall] = useState(false);
   const [subscribedSheet, setSubscribedSheet] = useState(false);
   const [pushBlocked, setPushBlocked] = useState(false);
+  // The price shown on the Subscribe card comes from Apple (so it is always the real, current one); until it loads, a price-free line.
+  const [livePrice, setLivePrice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!alertsBillingHere()) return;
+    let alive = true;
+    loadAlertsProduct().then((r) => { if (alive && "product" in r) setLivePrice(r.product.priceString); });
+    return () => { alive = false; };
+  }, []);
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
@@ -70,7 +79,7 @@ export function EventAlerts() {
           className="w-full rounded-2xl bg-gray-900 px-4 py-3.5 text-left text-white transition-transform active:scale-[0.99]"
         >
           <p className="text-base font-semibold">{t("alerts.subscribeCard", "Subscribe to SHAKE Alerts")}</p>
-          <p className="mt-0.5 text-xs text-white/70">{t("alerts.priceHint", "First month free, then $1.99 a month")}</p>
+          <p className="mt-0.5 text-xs text-white/70">{livePrice ? t("alerts.priceHintLive", "First month free, then {{price}} a month", { price: livePrice }) : t("alerts.priceHint", "First month free, then billed monthly")}</p>
         </button>
       )}
       <div className="flex items-center justify-between gap-3">

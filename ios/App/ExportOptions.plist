@@ -6,7 +6,15 @@
   <string>app-store-connect</string>
   <key>teamID</key>
   <string>K3SNVHJ6L2</string>
+  <key>destination</key>
+  <string>upload</string>
   <key>signingStyle</key>
   <string>automatic</string>
+  <key>authenticationKeyID</key>
+  <string>XC3N9JKJTR</string>
+  <key>authenticationKeyIssuerID</key>
+  <string>8c3f781d-f6d9-4cc8-b5cf-4da3194c2d87</string>
+  <key>authenticationKeyPath</key>
+  <string>/Users/leonelmeneses/.appstoreconnect/private_keys/AuthKey_XC3N9JKJTR.p8</string>
 </dict>
 </plist>

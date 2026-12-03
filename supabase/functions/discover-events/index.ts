@@ -78,7 +78,9 @@ serve(async (req) => {
       const wantsRedo = body?.refresh === true && run.found >= 0 && (run.interests_key ?? "") !== interestsKey && (run.reruns ?? 0) < 3 && now.getTime() - ran > 20_000;
       if (wantsRedo) {
         reruns = (run.reruns ?? 0) + 1;
-      } else if (run.found >= 0 && new Date(run.expires_at) > now && (run.found > 0 || now.getTime() - ran < EMPTY_RETRY_MS)) {
+      } else if (run.found >= 0 && new Date(run.expires_at) > now && (run.found > 0 || now.getTime() - ran < EMPTY_RETRY_MS)
+        && (now.getTime() - ran < 24 * 3600_000 || ((await supabase.from("discovered_events").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("featured", false)).count ?? 0) > 0)) {
+        // (A list saved before the type filter existed has no extras: after a day it is searched again instead of being reused all week.)
         return json({ ok: true, status: "cached", expires_at: run.expires_at, found: run.found, can_redo: (run.interests_key ?? "") !== interestsKey && (run.reruns ?? 0) < 3 });
       }
     }
@@ -123,7 +125,7 @@ serve(async (req) => {
       const picked = (await addEventbriteTimes(pickFree(found, interests, MAX_EVENTS + 4), now)).slice(0, MAX_EVENTS);
 
       // The top picks are what people see by default; the wider pool (a few of every kind) is for the type filter.
-      const pool = pickByCategory(found, interests, new Set(picked.map((p) => p.url)), 6);
+      const pool = pickByCategory(found, interests, new Set(picked.map((p) => p.url)), 8);
       const toRow = (f: (typeof picked)[number], featured: boolean) => ({
         user_id: userId!, title: f.title, description: f.description, venue: f.venue, address: f.address, city,
         category: categoryFor(f), starts_at: f.starts.toISOString(), url: f.url, image_url: f.image, expires_at: expiresAt.toISOString(), featured,

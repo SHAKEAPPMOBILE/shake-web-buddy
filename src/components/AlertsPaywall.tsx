@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Browser } from "@capacitor/browser";
-import { AlarmClock, Loader2, X } from "lucide-react";
+import { AlarmClock, Loader2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "@/lib/app-toast";
-import { loadAlertsProduct, purchaseAlerts, restoreAlerts, type AlertsProduct } from "@/lib/alertsSubscription";
+import { loadAlertsProduct, purchaseAlerts, restoreAlerts, type AlertsProduct, getAlertsSubscriptionInfo, type AlertsSubInfo } from "@/lib/alertsSubscription";
 
 interface Props {
   open: boolean;
@@ -27,13 +27,24 @@ interface Props {
 /** SHAKE Alerts paywall: what you get, the price, the free month, and Apple's required subscription terms. */
 export function AlertsPaywall({ open, onOpenChange, onSubscribed, previewProduct, mode = "subscribe", turningOn = true, onConfirm, confirming = false }: Props) {
   const subscribed = mode === "subscribed";
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const [product, setProduct] = useState<AlertsProduct | null>(previewProduct ?? null);
   const [problem, setProblem] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0); // bumped by "Try again"
+  // Already subscribed: show the free month / renewal date and the price, since no Apple sheet appears in this case.
+  const [subInfo, setSubInfo] = useState<AlertsSubInfo | null>(null);
+  const [subPrice, setSubPrice] = useState("");
+  useEffect(() => {
+    if (!open || !subscribed) return;
+    let alive = true;
+    getAlertsSubscriptionInfo().then((i) => { if (alive) setSubInfo(i); });
+    loadAlertsProduct().then((r) => { if (alive && "product" in r) setSubPrice(r.product.priceString); });
+    return () => { alive = false; };
+  }, [open, subscribed]);
+  const subDate = subInfo?.expires ? new Date(subInfo.expires).toLocaleDateString(i18n.language, { day: "numeric", month: "short", year: "numeric" }) : "";
 
   useEffect(() => {
     if (!open || previewProduct || subscribed) return;
@@ -77,7 +88,10 @@ export function AlertsPaywall({ open, onOpenChange, onSubscribed, previewProduct
             <AlarmClock className="h-9 w-9 text-white" />
             {/* Turning the alerts off: a red cross over the clock */}
             {subscribed && !turningOn && (
-              <X className="absolute h-14 w-14 text-red-500" strokeWidth={3.5} style={{ filter: "drop-shadow(0 0 2px rgba(255,255,255,0.95))" }} aria-hidden="true" />
+              <svg className="absolute h-14 w-14" viewBox="0 0 56 56" aria-hidden="true">
+                <line x1="11" y1="11" x2="45" y2="45" stroke="white" strokeWidth="9" strokeLinecap="round" />
+                <line x1="11" y1="11" x2="45" y2="45" stroke="#ef4444" strokeWidth="5" strokeLinecap="round" />
+              </svg>
             )}
           </div>
           <DialogTitle className="text-center text-2xl text-gray-900">
@@ -87,6 +101,15 @@ export function AlertsPaywall({ open, onOpenChange, onSubscribed, previewProduct
                 ? t("alertsPaywall.confirmOnTitle", "Turn on SHAKE Alerts")
                 : t("alertsPaywall.confirmOffTitle", "Turn off SHAKE Alerts?")}
           </DialogTitle>
+          {subscribed && subDate && (
+            <p className="rounded-xl bg-gray-100 px-3 py-2 text-center text-sm font-medium text-gray-900">
+              {subInfo?.trial && subPrice
+                ? t("alertsPaywall.trialEnds", "Your free month ends {{date}}, then {{price}} a month.", { date: subDate, price: subPrice })
+                : subInfo?.willRenew && subPrice
+                  ? t("alertsPaywall.renews", "Renews {{date}} at {{price}} a month.", { date: subDate, price: subPrice })
+                  : t("alertsPaywall.endsOn", "Your subscription ends {{date}}.", { date: subDate })}
+            </p>
+          )}
           {subscribed && (
             <p className="text-center text-sm text-gray-600">
               {turningOn

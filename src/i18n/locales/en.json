@@ -105,7 +105,7 @@
     "sayHiBtn": "Say hi!",
     "swipeUpDown": "Swipe up/down",
     "itsToday": "Today!",
-    "shakeChooserTitle": "You shook it!",
+    "shakeChooserTitle": "We're shaking!",
     "shakeChooserSubtitle": "What do you feel like?",
     "shakeJoinActivity": "Join {{activity}}",
     "shakeSeeActivities": "See what's on",
@@ -714,7 +714,7 @@
     "postLikeThis": "Post like this",
     "retake": "Retake",
     "keepThis": "Keep this ✓",
-    "useThisVideo": "Use this video",
+    "useThisVideo": "Ok",
     "videoUploading": "Uploading…",
     "free": "Free 🎉",
     "videoAdded": "🎬 Video added",
@@ -1181,10 +1181,12 @@
       "other": "Other"
     },
     "searchLabel": "Search events",
-    "searchPlaceholder": "Search events, places, kinds",
+    "searchPlaceholder": "Search events",
     "searchClose": "Close search",
     "searchCount": "{{count}} events found",
-    "searchNone": "No events match. Try another word"
+    "searchNone": "No events match. Try another word",
+    "noneOfKind": "No saved events of this kind this week",
+    "searchShort": "Search"
   },
   "alerts": {
     "title": "Event alerts",
@@ -1197,10 +1199,11 @@
     "pushBlocked": "Turn on notifications for SHAKE in your phone's Settings to get the push alerts.",
     "needCity": "Pick your city first",
     "saveFailed": "Could not save. Try again.",
-    "priceHint": "First month free, then $1.99 a month",
+    "priceHint": "First month free, then billed monthly",
     "subscribed": "Subscribed",
     "subscribeCard": "Subscribe to SHAKE Alerts",
-    "off": "Off"
+    "off": "Off",
+    "priceHintLive": "First month free, then {{price}} a month"
   },
   "alertsPaywall": {
     "title": "SHAKE Alerts",
@@ -1240,6 +1243,9 @@
     "confirmOffSub": "You'll stop getting alerts. You stay subscribed until you cancel it in your Apple ID settings.",
     "youllStop": "What you'll stop getting",
     "confirm": "Confirm",
-    "retry": "Try again"
+    "retry": "Try again",
+    "trialEnds": "Your free month ends {{date}}, then {{price}} a month.",
+    "renews": "Renews {{date}} at {{price}} a month.",
+    "endsOn": "Your subscription ends {{date}}."
   }
 }

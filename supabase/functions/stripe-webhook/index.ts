@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import Stripe from "https://esm.sh/stripe@18.5.0";
 import { sendEmail } from "../_shared/postmark-email-service.ts";
+import { fulfilGuestSession } from "../_shared/guest-tickets.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 
 const corsHeaders = {
@@ -75,6 +76,13 @@ serve(async (req) => {
         Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
         { auth: { persistSession: false } }
       );
+
+      // Guest tickets (bought with no SHAKE account): create the ticket and email it. The return page does the same
+      // lookup, so whichever gets here first wins and the other is a no-op.
+      if (metadata.guest_email && activityId && paymentReady) {
+        const res = await fulfilGuestSession(supabaseClient, session);
+        logStep("Guest ticket", { sessionId: session.id, ok: res.ok, created: res.created, error: res.error });
+      }
 
       // Activity payments: add user to activity_joins
       if (activityId && payerUserId && paymentReady) {

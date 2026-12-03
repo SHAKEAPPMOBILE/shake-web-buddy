@@ -40,6 +40,7 @@ import ProposePlanPage from "./pages/ProposePlanPage";
 import EventChatPage from "./pages/EventChatPage";
 import ShareLanding from "./pages/ShareLanding";
 import GuestPlanPage from "./pages/GuestPlanPage";
+import GuestTicketReturn from "./pages/GuestTicketReturn";
 import Pager from "./pages/Pager";
 
 const queryClient = new QueryClient();
@@ -171,6 +172,7 @@ const App = () => {
                     <Route path="/chat/event/:eventId" element={<EventChatPage />} />
                     <Route path="/invite/:activityId" element={<ShareLanding />} />
                     <Route path="/guest/:token" element={<GuestPlanPage />} />
+                    <Route path="/guest-ticket" element={<GuestTicketReturn />} />
                     <Route path="/pager" element={<Pager />} />
                     <Route path="/*" element={<IOSAppLayout />} />
                     <Route path="*" element={<NotFound />} />

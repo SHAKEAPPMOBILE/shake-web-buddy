@@ -576,3 +576,42 @@ html.capacitor-native body {
 .overflow-scroll {
   -webkit-overflow-scrolling: touch;
 }
+
+/* The onboarding illustrations: one eye closes and opens now and then (see OnboardingScreens' WINKS). */
+.onb-wink { position: absolute; border-radius: 9999px; pointer-events: none; transform: scaleY(0); transform-origin: 50% 50%; opacity: 0; }
+.onb-wink-arc { position: absolute; left: 12%; right: 12%; top: 40%; height: 24%; border-bottom: 3px solid #5a2f1c; border-radius: 0 0 9999px 9999px; }
+@media (prefers-reduced-motion: no-preference) {
+  .onb-wink { animation: onb-wink 4.6s ease-in-out infinite; }
+}
+@keyframes onb-wink {
+  0%, 84%  { transform: scaleY(0); opacity: 0; }
+  86%      { opacity: 1; }
+  90%, 94% { transform: scaleY(1); opacity: 1; }
+  98%, 100% { transform: scaleY(0); opacity: 0; }
+}
+
+/* Rainbow press (vintage): the round action buttons sink in like real buttons, and a soft halo of wide retro wedges blooms around the
+   pressed button, then fades away gently (see RainbowBurst.tsx). It is only ever a background: below the screen that opens, and then the
+   opened screen's own background (behind its content), never over the elements that appear. */
+.rainbow-btn { -webkit-tap-highlight-color: transparent; }
+.rainbow-btn .press-inner { transition: transform 110ms ease-out; }
+.rainbow-btn:active .press-inner { transform: translateY(3px) scale(0.9); }
+.rainbow-btn:active {
+  box-shadow: 0 3px 7px -3px rgba(0, 0, 0, 0.38), inset 0 5px 12px rgba(0, 0, 0, 0.16), inset 0 -2px 5px rgba(255, 255, 255, 0.85) !important;
+}
+.rainbow-screen { position: fixed; inset: 0; z-index: 30; pointer-events: none; overflow: hidden; opacity: 0; }
+.rainbow-screen.rb-inside { position: absolute; z-index: -1; }
+.rainbow-screen .rb-screen-fan {
+  position: absolute; border-radius: 9999px;
+  /* clear under the button (its radius is about 64px), then the wedges, fading out toward the halo's edge */
+  -webkit-mask: radial-gradient(circle closest-side, transparent 0, transparent 66px, #000 71px, rgba(0, 0, 0, 0.85) 52%, transparent 100%);
+  mask: radial-gradient(circle closest-side, transparent 0, transparent 66px, #000 71px, rgba(0, 0, 0, 0.85) 52%, transparent 100%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rainbow-screen { animation: rb-screen-fade 320ms ease-out forwards; }
+  .rainbow-screen .rb-screen-fan { animation: rb-screen-fan 320ms cubic-bezier(0.15, 0.8, 0.25, 1) forwards; }
+}
+@media (prefers-reduced-motion: reduce) { .rainbow-screen { display: none; } }
+/* quick, and finished (fully invisible) before the next screen opens: HomeTab waits PRESS_DELAY_MS, a hair longer than this */
+@keyframes rb-screen-fade { 0% { opacity: 0; } 22% { opacity: 0.6; } 100% { opacity: 0; } }
+@keyframes rb-screen-fan { 0% { transform: scale(0.6) rotate(-14deg); } 100% { transform: scale(1.08) rotate(8deg); } }

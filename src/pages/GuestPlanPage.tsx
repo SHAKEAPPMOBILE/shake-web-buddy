@@ -7,6 +7,10 @@ import { getDisplayAvatarUrl } from "@/lib/avatar";
 import { format } from "date-fns";
 import { parseDbDate } from "@/lib/date-utils";
 import logoShake from "@/assets/shake-logo-new.png";
+import { LanguagePill } from "@/components/LanguagePill";
+import { PlanGallery, planImages } from "@/components/PlanGallery";
+import { QRCodeSVG } from "qrcode.react";
+import { TICKET_PREFIX } from "@/lib/ticketsApi";
 import { storePendingPlanInvite } from "@/lib/pendingPlanInvite";
 
 interface GuestPlan {
@@ -20,10 +24,18 @@ interface GuestPlan {
   creator_avatar: string | null;
   promo_video_url: string | null;
   promo_image_url: string | null;
+  promo_image_urls?: string[] | null;
   description: string | null;
   venue_name: string | null;
   participant_count: number;
   guest_name: string | null;
+  venue_address?: string | null;
+  // Present when this guest bought a ticket: the code the host scans.
+  ticket_code?: string | null;
+  checked_in_at?: string | null;
+  price_tier_label?: string | null;
+  amount_paid_cents?: number | null;
+  claimed?: boolean;
 }
 
 // Standalone page for a non-user who joined a plan via ShareLanding's
@@ -68,6 +80,7 @@ export default function GuestPlanPage() {
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center px-6 py-12" style={{ background: "#0d0d1a" }}>
+      <LanguagePill />
       <img src={logoShake} alt="SHAKE" className="h-10 mb-10 opacity-90" />
 
       {isLoading ? (
@@ -90,12 +103,39 @@ export default function GuestPlanPage() {
             <p className="text-white/50 text-sm">You're in, {plan.guest_name.split(" ")[0]} 🎉</p>
           )}
 
+          {plan.ticket_code && (
+            <div className="w-full rounded-2xl bg-white p-5 flex flex-col items-center gap-3 text-center">
+              <p className="text-xs font-semibold tracking-[0.14em] text-black/50">YOUR TICKET</p>
+              <div className="relative">
+                <QRCodeSVG
+                  value={`${TICKET_PREFIX}${plan.ticket_code}`}
+                  size={224}
+                  level="M"
+                  fgColor="#111111"
+                  bgColor="#ffffff"
+                  className={plan.checked_in_at ? "opacity-20" : undefined}
+                />
+                {plan.checked_in_at && (
+                  <span className="absolute inset-0 flex items-center justify-center text-lg font-bold text-black">Checked in ✓</span>
+                )}
+              </div>
+              <p className="text-sm text-black/70">
+                {plan.checked_in_at ? "You're checked in. Enjoy!" : "Show this QR at the door. It's also in your email."}
+              </p>
+              {(plan.price_tier_label || plan.amount_paid_cents != null) && (
+                <p className="text-xs text-black/50">
+                  {[plan.price_tier_label, plan.amount_paid_cents != null ? `$${(plan.amount_paid_cents / 100).toFixed(2)} paid` : null].filter(Boolean).join(" · ")}
+                </p>
+              )}
+            </div>
+          )}
+
           {plan.promo_video_url || plan.promo_image_url ? (
             <div className="w-full aspect-[3/4] rounded-2xl overflow-hidden">
               {plan.promo_video_url ? (
                 <video src={plan.promo_video_url} autoPlay muted loop playsInline className="w-full h-full object-cover" />
               ) : (
-                <img src={plan.promo_image_url!} alt={plan.plan_label} className="w-full h-full object-cover" />
+                <PlanGallery images={planImages(plan.promo_image_url, plan.promo_image_urls)} alt={plan.plan_label} />
               )}
             </div>
           ) : (
@@ -117,6 +157,10 @@ export default function GuestPlanPage() {
               </span>
             )}
           </div>
+
+          {plan.venue_address && (
+            <p className="text-white/60 text-sm text-center">📍 {plan.venue_address}</p>
+          )}
 
           {plan.description?.trim() && (
             <p className="text-white/70 text-sm text-center whitespace-pre-wrap"><span aria-hidden="true">👉 </span><LinkifiedText text={plan.description} linkClassName="underline underline-offset-2 text-white break-all" /></p>

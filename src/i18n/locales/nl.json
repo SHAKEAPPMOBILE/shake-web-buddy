@@ -105,7 +105,7 @@
     "sayHiBtn": "Zeg hoi!",
     "swipeUpDown": "Veeg omhoog/omlaag",
     "itsToday": "Vandaag!",
-    "shakeChooserTitle": "Je hebt geschud!",
+    "shakeChooserTitle": "We shaken!",
     "shakeChooserSubtitle": "Waar heb je zin in?",
     "shakeJoinActivity": "Meedoen met {{activity}}",
     "shakeSeeActivities": "Bekijk wat er is",
@@ -712,7 +712,7 @@
     "postLikeThis": "Zo plaatsen",
     "retake": "Opnieuw opnemen",
     "keepThis": "Bewaren ✓",
-    "useThisVideo": "Gebruik deze video",
+    "useThisVideo": "Ok",
     "videoUploading": "Uploaden…",
     "free": "Gratis 🎉",
     "videoAdded": "🎬 Video toegevoegd",
@@ -1184,10 +1184,12 @@
       "other": "Overig"
     },
     "searchLabel": "Evenementen zoeken",
-    "searchPlaceholder": "Zoek evenementen, plekken, soorten",
+    "searchPlaceholder": "Zoek evenementen",
     "searchClose": "Zoeken sluiten",
     "searchCount": "{{count}} evenementen gevonden",
-    "searchNone": "Geen evenementen gevonden. Probeer een ander woord"
+    "searchNone": "Geen evenementen gevonden. Probeer een ander woord",
+    "noneOfKind": "Deze week geen opgeslagen evenementen van dit soort",
+    "searchShort": "Zoeken"
   },
   "alerts": {
     "title": "Evenementmeldingen",
@@ -1200,10 +1202,11 @@
     "pushBlocked": "Zet meldingen voor SHAKE aan in de Instellingen van je telefoon om de meldingen te krijgen.",
     "needCity": "Kies eerst je stad",
     "saveFailed": "Opslaan mislukt. Probeer het opnieuw.",
-    "priceHint": "Eerste maand gratis, daarna $1,99 per maand",
+    "priceHint": "Eerste maand gratis, daarna maandelijks gefactureerd",
     "subscribed": "Geabonneerd",
     "subscribeCard": "Abonneer op SHAKE Alerts",
-    "off": "Uit"
+    "off": "Uit",
+    "priceHintLive": "Eerste maand gratis, daarna {{price}} per maand"
   },
   "alertsPaywall": {
     "title": "SHAKE Alerts",
@@ -1243,6 +1246,9 @@
     "confirmOffSub": "Je krijgt geen meldingen meer. Je blijft geabonneerd tot je opzegt in je Apple ID-instellingen.",
     "youllStop": "Wat je niet meer krijgt",
     "confirm": "Bevestigen",
-    "retry": "Opnieuw proberen"
+    "retry": "Opnieuw proberen",
+    "trialEnds": "Je gratis maand eindigt op {{date}}, daarna {{price}} per maand.",
+    "renews": "Wordt verlengd op {{date}} voor {{price}} per maand.",
+    "endsOn": "Je abonnement eindigt op {{date}}."
   }
 }

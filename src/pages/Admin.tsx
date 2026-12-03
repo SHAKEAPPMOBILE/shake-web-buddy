@@ -4,13 +4,14 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Loader2, Users, DollarSign, Mail, Shield, BarChart3, CalendarDays } from "lucide-react";
+import { Loader2, Users, DollarSign, Mail, Shield, BarChart3, CalendarDays, Ban } from "lucide-react";
 import { VenuesTab } from "@/components/admin/VenuesTab";
 import { UsersTab } from "@/components/admin/UsersTab";
 import { PayoutsTab } from "@/components/admin/PayoutsTab";
 import { VerificationsTab } from "@/components/admin/VerificationsTab";
 import { AnalyticsTab } from "@/components/admin/AnalyticsTab";
 import { EventsTab } from "@/components/admin/EventsTab";
+import { BlockedUsersTab } from "@/components/admin/BlockedUsersTab";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { MinimalBackButton } from "@/components/MinimalBackButton";
 import { useDailyTheme } from "@/hooks/useDailyTheme";
@@ -284,7 +285,7 @@ export default function Admin() {
         </div>
 
         <Tabs defaultValue="analytics" className="w-full">
-          <TabsList className="grid w-full grid-cols-6 max-w-4xl">
+          <TabsList className="grid w-full grid-cols-7 max-w-5xl">
             <TabsTrigger value="analytics" className="flex items-center gap-2">
               <BarChart3 className="w-4 h-4" />
               Analytics
@@ -304,6 +305,10 @@ export default function Admin() {
             <TabsTrigger value="venues" className="flex items-center gap-2">
               <span className="inline-flex items-center justify-center w-4 h-4">📍</span>
               Venues
+            </TabsTrigger>
+            <TabsTrigger value="blocked" className="flex items-center gap-2">
+              <Ban className="w-4 h-4" />
+              Blocked
             </TabsTrigger>
             <TabsTrigger value="events" className="flex items-center gap-2">
               <CalendarDays className="w-4 h-4" />
@@ -329,6 +334,10 @@ export default function Admin() {
 
           <TabsContent value="venues" className="mt-6">
             <VenuesTab />
+          </TabsContent>
+
+          <TabsContent value="blocked" className="mt-6">
+            <BlockedUsersTab adminPassword={password} />
           </TabsContent>
 
           <TabsContent value="events" className="mt-6">

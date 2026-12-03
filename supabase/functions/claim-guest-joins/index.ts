@@ -35,7 +35,7 @@ serve(async (req) => {
 
     const { data: pendingJoins } = await supabase
       .from("guest_joins")
-      .select("id, activity_id")
+      .select("id, activity_id, amount_paid_cents, price_tier_label, ticket_code, checked_in_at")
       .eq("email", caller.email.trim().toLowerCase())
       .is("claimed_by", null)
       .not("activity_id", "is", null);
@@ -64,13 +64,28 @@ serve(async (req) => {
           .eq("id", join.activity_id)
           .maybeSingle();
         if (activity) {
-          await supabase.from("activity_joins").insert({
+          const { error: joinErr } = await supabase.from("activity_joins").insert({
             user_id: caller.id,
             activity_id: join.activity_id,
             activity_type: activity.activity_type,
             city: activity.city,
+            // A paid ticket keeps what was charged, so the host's payout still counts it once.
+            ...(join.amount_paid_cents != null ? { amount_paid_cents: join.amount_paid_cents, price_tier_label: join.price_tier_label } : {}),
           });
+          // A paid ticket must not be marked as claimed if the member row failed: the guest keeps the ticket as it was.
+          if (joinErr && join.amount_paid_cents != null && joinErr.code !== "23505") {
+            console.error("[claim-guest-joins] could not turn a paid ticket into a member join:", joinErr.message);
+            continue;
+          }
         }
+      }
+
+      // The emailed QR keeps working: the member's ticket carries the very same code (and the scan, if any).
+      if (join.ticket_code) {
+        await supabase.from("plan_tickets").upsert(
+          { activity_id: join.activity_id, user_id: caller.id, code: join.ticket_code, checked_in_at: join.checked_in_at },
+          { onConflict: "activity_id,user_id", ignoreDuplicates: true },
+        );
       }
 
       await supabase
