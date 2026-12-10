@@ -43,6 +43,8 @@ const SPOT_KEY = "shake_agent_spot_v1";
 const VOICE_KEY = "shake_agent_voice_v1";
 const SIZE = 62;
 const MAX_REC_SECONDS = 20;
+const VAD_SILENCE_MS = 1100; // quiet this long after speaking = done talking
+const VAD_NO_SPEECH_MS = 8000; // nobody spoke at all: close the mic
 
 const blobToBase64 = (blob: Blob): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -96,6 +98,7 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
   const recRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number>();
+  const vadRef = useRef<{ ctx?: AudioContext; raf?: number }>({});
   const scrollRef = useRef<HTMLDivElement>(null);
   const [bubble, setBubble] = useState<{ text: string; yes?: () => void; no?: () => void; yesLabel?: string; noLabel?: string } | null>(null);
 
@@ -207,16 +210,53 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
       const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       chunksRef.current = [];
       rec.ondataavailable = (e) => { if (e.data.size) chunksRef.current.push(e.data); };
+      let heardSpeech = false, discard = false;
       rec.onstop = async () => {
+        stopVad();
         stream.getTracks().forEach((tr) => tr.stop());
         window.clearInterval(timerRef.current);
         setRecording(false);
+        // Nobody said anything (we closed on the silence timeout): don't send an empty clip.
+        if (discard) return;
         const blob = new Blob(chunksRef.current, { type: rec.mimeType || mimeType || "audio/webm" });
         if (blob.size < 1200) return;
         ask({ audio: { base64: await blobToBase64(blob), mime: blob.type } });
       };
       recRef.current = rec;
       rec.start();
+      // Voice activity detection: send automatically once the person stops talking, no tap needed.
+      try {
+        const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const ctx = new Ctx();
+        void ctx.resume().catch(() => {});
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 1024;
+        ctx.createMediaStreamSource(stream).connect(analyser);
+        const buf = new Float32Array(analyser.fftSize);
+        const startedAt = performance.now();
+        let noise = 0, noiseN = 0, lastVoice = startedAt;
+        const tick = () => {
+          analyser.getFloatTimeDomainData(buf);
+          let sum = 0;
+          for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+          const rms = Math.sqrt(sum / buf.length);
+          const now = performance.now();
+          if (now - startedAt < 350) {
+            // first moments: learn the room's background noise
+            noise += rms; noiseN++;
+          } else {
+            const floor = noiseN ? noise / noiseN : 0.005;
+            const threshold = Math.max(floor * 2.5, 0.018);
+            if (rms > threshold) { heardSpeech = true; lastVoice = now; }
+            if (heardSpeech && now - lastVoice > VAD_SILENCE_MS) { stopRecording(); return; }
+            if (!heardSpeech && now - startedAt > VAD_NO_SPEECH_MS) { discard = true; stopRecording(); return; }
+          }
+          vadRef.current.raf = requestAnimationFrame(tick);
+        };
+        vadRef.current = { ctx, raf: requestAnimationFrame(tick) };
+      } catch {
+        // No Web Audio: fall back to tap-to-stop.
+      }
       setRecording(true);
       setSeconds(0);
       Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
@@ -229,7 +269,13 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
     }
   };
   const stopRecording = () => { try { recRef.current?.state === "recording" && recRef.current.stop(); } catch { /* */ } };
-  useEffect(() => () => { window.clearInterval(timerRef.current); stopSpeaking(); }, []);
+  const stopVad = () => {
+    const v = vadRef.current;
+    if (v.raf) cancelAnimationFrame(v.raf);
+    void v.ctx?.close().catch(() => {});
+    vadRef.current = {};
+  };
+  useEffect(() => () => { window.clearInterval(timerRef.current); stopVad(); stopSpeaking(); }, []);
 
   // ---- actions (always behind a tap) ----
   const inviteNearby = useCallback(async (type: string, forCity: string) => {
