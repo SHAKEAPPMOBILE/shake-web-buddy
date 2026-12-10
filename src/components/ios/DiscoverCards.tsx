@@ -7,7 +7,7 @@ import confetti from "canvas-confetti";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "@/lib/app-toast";
-import { webEventUid } from "@/lib/webEvents";
+import { webEventUids, pickWebEventPlan } from "@/lib/webEvents";
 import type { FeedPlan } from "@/components/ios/PlanSwipeFeed";
 import { Browser } from "@capacitor/browser";
 import { Capacitor } from "@capacitor/core";
@@ -253,15 +253,16 @@ export function DiscoverEventCard({ event, inline, onEnterChat }: { event: Disco
   const queryClient = useQueryClient();
   const [joining, setJoining] = useState(false);
   // Has this person already joined the shared plan for this event?
-  const joinKey = ["web-event-joined", user?.id, event.url];
+  const joinKey = ["web-event-joined", user?.id, event.url, event.starts_at];
   const { data: joinInfo } = useQuery({
     queryKey: joinKey,
     enabled: !!user?.id,
     staleTime: 60 * 1000,
     queryFn: async (): Promise<{ planId: string | null; joined: boolean }> => {
-      const uid = await webEventUid(event.url);
+      const keys = await webEventUids(event.url, event.starts_at);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data: plan } = await (supabase as any).from("user_activities").select("id").eq("external_uid", uid).eq("is_web_event", true).maybeSingle();
+      const { data: found } = await (supabase as any).from("user_activities").select("id, external_uid, scheduled_for").in("external_uid", [keys.current, keys.legacy]).eq("is_web_event", true);
+      const plan = pickWebEventPlan((found ?? []) as { id: string; external_uid: string; scheduled_for: string | null }[], keys, event.starts_at);
       if (!plan?.id) return { planId: null, joined: false };
       const { count } = await supabase.from("activity_joins").select("*", { count: "exact", head: true }).eq("activity_id", plan.id).eq("user_id", user!.id);
       return { planId: plan.id as string, joined: (count ?? 0) > 0 };

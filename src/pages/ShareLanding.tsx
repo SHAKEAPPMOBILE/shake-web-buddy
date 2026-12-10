@@ -254,7 +254,7 @@ export default function ShareLanding() {
       const { data, error } = await supabase.functions.invoke("create-guest-checkout", {
         body: { activity_id: activity.id, email, name: guestName.trim() || undefined, tier_label: tierLabel ?? undefined },
       });
-      if (data?.already && data?.token) { navigate(`/guest/${data.token}`); return; }
+      if (data?.already) { setGuestError("You already have a ticket for this plan. We just emailed it again to that address."); return; }
       if (error || !data?.url) { setGuestError(data?.error || "Couldn't start checkout. Try again."); return; }
       window.location.href = data.url; // Stripe's own page takes the card; we never see it
     } catch {

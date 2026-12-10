@@ -1,6 +1,7 @@
 // Tickets bought by people with no SHAKE account: the shared pieces used by create-guest-checkout,
 // the Stripe webhook and get-guest-join (the page a guest lands on after paying).
 import qrcode from "https://esm.sh/qrcode-generator@1.4.4";
+import Stripe from "https://esm.sh/stripe@18.5.0";
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 import { sendEmail } from "./postmark-email-service.ts";
 
@@ -72,7 +73,29 @@ function whenLabel(iso: string | null, tz: string | null): string | null {
   } catch { return null; }
 }
 
-export interface FulfilResult { ok: boolean; token?: string; created?: boolean; duplicate?: boolean; error?: string }
+export interface FulfilResult { ok: boolean; token?: string; created?: boolean; duplicate?: boolean; full?: boolean; error?: string }
+
+/**
+ * The plan filled up between the guest starting checkout and paying (the seat rule is enforced when the ticket row is
+ * inserted). They have paid for nothing, so give the money back in full and tell them. Safe to call twice: it looks for an
+ * existing refund first, so the webhook and the return page never refund (or email) twice.
+ */
+// deno-lint-ignore no-explicit-any
+async function refundBecausePlanFull(session: any, email: string, name: string | null, planLabel: string): Promise<void> {
+  const pi = typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id;
+  if (!pi) { console.error("[guest-tickets] PLAN FULL but the session has no payment_intent: refund by hand", { session: session.id, email }); return; }
+  const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY") ?? "", { apiVersion: "2025-08-27.basil" });
+  const existing = await stripe.refunds.list({ payment_intent: pi, limit: 1 });
+  if (existing.data.length > 0) return;
+  await stripe.refunds.create({ payment_intent: pi, metadata: { reason: "plan_full", checkout_session: session.id } }, { idempotencyKey: `plan-full-${session.id}` });
+  console.error("[guest-tickets] plan was full after payment: refunded", { session: session.id, email });
+  const hi = name ? `Hi ${esc(name)},` : "Hi,";
+  void sendEmail({
+    from: "SHAKE <noreply@shakeapp.today>", to: email, subject: `Refund: ${planLabel} filled up`,
+    html: `<p>${hi}</p><p>Someone took the last spot of <b>${esc(planLabel)}</b> a moment before your payment went through, so we couldn't give you a ticket. We've refunded you in full; it usually shows on your card within 5 to 10 days.</p><p>Sorry about that. There are more plans on SHAKE: <a href="${SITE}">${SITE}</a></p>`,
+    text: `${name ? `Hi ${name},` : "Hi,"}\n\nSomeone took the last spot of ${planLabel} a moment before your payment went through, so we couldn't give you a ticket. We've refunded you in full; it usually shows on your card within 5 to 10 days.\n\nSorry about that. More plans: ${SITE}`,
+  }).catch((e) => console.error("[guest-tickets] refund email failed:", e));
+}
 
 /**
  * Turns a paid Checkout Session into a guest ticket and emails it. Safe to call twice (the webhook and the
@@ -107,6 +130,12 @@ export async function fulfilGuestSession(supabase: SupabaseClient, session: any)
     // Same session raced us (both callers inserting): the other one won; use its row.
     const { data: again } = await supabase.from("guest_joins").select("token").eq("stripe_session_id", session.id).maybeSingle();
     if (again) return { ok: true, token: again.token, created: false };
+    // Last seat went to someone else while this guest was paying: refund instead of keeping money for no ticket.
+    if (/plan_full/.test(error?.message ?? "")) {
+      try { await refundBecausePlanFull(session, email, name, plan.note?.trim() || LABELS[plan.activity_type] || plan.activity_type); }
+      catch (e) { console.error("[guest-tickets] PLAN FULL and the refund FAILED, refund by hand", { session: session.id, email, error: e instanceof Error ? e.message : String(e) }); }
+      return { ok: false, full: true, error: "plan full" };
+    }
     // The same email already holds a ticket for this plan from another payment: the money is taken, so flag it loudly.
     console.error("[guest-tickets] PAID BUT NOT FULFILLED (needs a manual look/refund)", { session: session.id, email, activityId, error: error?.message });
     return { ok: false, duplicate: true, error: error?.message ?? "insert failed" };
@@ -118,6 +147,25 @@ export async function fulfilGuestSession(supabase: SupabaseClient, session: any)
     tierLabel: md.price_tier_label || null, amountCents: session.amount_total ?? null, code, token: row.token })
     .catch((e) => console.error("[guest-tickets] email failed:", e));
   return { ok: true, token: row.token, created: true };
+}
+
+/**
+ * Someone asked to buy a ticket for an email that already holds one. The caller is anonymous, so never hand the ticket
+ * (or its link) back to them: re-send the email to the address on file instead, which only its owner can open.
+ */
+export async function resendGuestTicket(supabase: SupabaseClient, planId: string, email: string): Promise<void> {
+  const { data: row } = await supabase.from("guest_joins")
+    .select("token, name, ticket_code, amount_paid_cents, price_tier_label")
+    .eq("join_key", planId).eq("email", email).not("ticket_code", "is", null).maybeSingle();
+  if (!row) return;
+  const { data: plan } = await supabase.from("user_activities")
+    .select("id, activity_type, city, scheduled_for, note, venue_name, venue_address, recurrence_tz")
+    .eq("id", planId).maybeSingle();
+  if (!plan) return;
+  const tz = await planTimeZone(supabase, plan);
+  await sendTicketEmail({ to: email, name: row.name, planLabel: plan.note?.trim() || LABELS[plan.activity_type] || plan.activity_type, city: plan.city,
+    when: whenLabel(plan.scheduled_for, tz), venue: [plan.venue_name, plan.venue_address].filter(Boolean).join(", ") || null,
+    tierLabel: row.price_tier_label || null, amountCents: row.amount_paid_cents ?? null, code: row.ticket_code, token: row.token });
 }
 
 export async function sendTicketEmail(t: { to: string; name: string | null; planLabel: string; city: string; when: string | null; venue: string | null; tierLabel: string | null; amountCents: number | null; code: string; token: string }) {

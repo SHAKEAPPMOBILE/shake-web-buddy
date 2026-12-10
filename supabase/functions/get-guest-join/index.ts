@@ -40,7 +40,7 @@ serve(async (req) => {
           if (session.payment_status === "paid") {
             const res = await fulfilGuestSession(supabase, session);
             if (res.ok && res.token) return new Response(JSON.stringify({ success: true, token: res.token }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
-            return new Response(JSON.stringify({ success: false, status: "problem" }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+            return new Response(JSON.stringify({ success: false, status: res.full ? "full" : "problem" }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
           }
           return new Response(JSON.stringify({ success: false, status: session.status === "expired" ? "expired" : "pending" }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
         }

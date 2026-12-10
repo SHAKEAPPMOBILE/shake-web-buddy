@@ -301,7 +301,10 @@
     "editPlanItem": "Editar plan",
     "sharePlan": "Compartir este plan",
     "scrollView": "Vista de desplazamiento",
-    "registerBtn": "Inscribirme"
+    "registerBtn": "Inscribirme",
+    "inviteNudgeTitle": "Los planes son mejores con tu gente",
+    "inviteNudgeBody": "Mira quién de tus contactos está en SHAKE e invita al resto por WhatsApp, mensaje o correo.",
+    "inviteNudgeCta": "Invitar amigos"
   },
   "profile": {
     "title": "Perfil",
@@ -954,7 +957,22 @@
     "noSearchResults": "No se encontró a nadie con ese nombre.",
     "searchByName": "O busca por nombre",
     "searchPlaceholder": "Buscar por nombre…",
-    "searchTitle": "Buscar amigos por nombre"
+    "searchTitle": "Buscar amigos por nombre",
+    "importExplainerInvite": "Encuentra a tus contactos que ya están en SHAKE e invita al resto.",
+    "inviteMessage": "¡Hola {{name}}! Estoy usando SHAKE para ir a cenas, brunches y eventos con gente nueva. Únete a un plan conmigo: {{link}}",
+    "inviteSent": "Invitación enviada a {{name}}",
+    "alreadyOnShake": "{{name}} ya está en SHAKE",
+    "alreadyInvited": "Ya invitaste a {{name}}",
+    "inviteLimit": "Ya son suficientes correos por hoy. Prueba con WhatsApp o mensaje, o vuelve mañana.",
+    "inviteFailed": "No pudimos enviar esa invitación. Inténtalo de nuevo.",
+    "noOneToInvite": "Todos tus contactos con teléfono o correo ya están en SHAKE.",
+    "searchContacts": "Buscar en tus contactos…",
+    "invited": "Invitado",
+    "text": "Mensaje",
+    "searchForMore": "Busca para encontrar a alguien más entre tus {{count}} contactos.",
+    "tabOnShake": "En SHAKE ({{count}})",
+    "tabInvite": "Invitar ({{count}})",
+    "beTheFirst": "Invítalos"
   },
   "shakers": {
     "manageFriends": "Mis amigos",

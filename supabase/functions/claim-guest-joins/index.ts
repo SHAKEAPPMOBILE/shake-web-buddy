@@ -27,7 +27,8 @@ serve(async (req) => {
     const token = authHeader.replace("Bearer ", "");
     const { data: authData } = await supabase.auth.getUser(token);
     const caller = authData.user;
-    if (!caller?.id || !caller.email) {
+    // Only a confirmed email may claim tickets bought with that address (anyone can sign up typing someone else's email).
+    if (!caller?.id || !caller.email || !caller.email_confirmed_at) {
       return new Response(JSON.stringify({ claimed: 0 }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });

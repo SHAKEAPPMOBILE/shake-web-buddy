@@ -3,7 +3,7 @@ import { Share } from '@capacitor/share';
 import { Capacitor } from '@capacitor/core';
 import confetti from 'canvas-confetti';
 import barManAndCook from "@/assets/bar-man-and-cook.png";
-import { Calendar, Users, Plus, Plane, Send, ChevronLeft, Play, Map as MapIcon, List as ListIcon, GalleryVertical as ScrollIcon } from "lucide-react";
+import { Calendar, Users, Plus, Plane, Send, ChevronLeft, X, Play, Map as MapIcon, List as ListIcon, GalleryVertical as ScrollIcon } from "lucide-react";
 import { WorldMap } from "@/components/WorldMap";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useCity } from "@/contexts/CityContext";
@@ -93,6 +93,9 @@ interface PlansTabProps {
   /** The city that plan is in, when known: Plans opens the matching tab (City, or All cities for another city). */
   pendingNewPlanCity?: string | null;
   onPendingNewPlanHandled?: () => void;
+  /** The Dinner/Brunch group the user just joined: open the swipe feed on its card once it has loaded. */
+  pendingJoinedGroup?: { type: string; city: string } | null;
+  onPendingJoinedGroupHandled?: () => void;
   /** Home's "Find on the web" was tapped: show the scroll feed under My City, go to the globe card and search. */
   pendingDiscover?: boolean;
   onPendingDiscoverHandled?: () => void;
@@ -143,7 +146,7 @@ interface MyActivePlan {
  *  from hiding a card the user is actually in. */
 const normalizeCity = (city: string): string => city.trim().toLowerCase();
 
-export function PlansTab({ onChatViewChange, pendingPaidActivityId, onPendingPaidActivityHandled, pendingNewPlanId, pendingNewPlanCity, onPendingNewPlanHandled, pendingDiscover, onPendingDiscoverHandled, onOpenEvents, onJoinActivity, onConfirmActivity, initialFilter = 'city', onSwipeBeyondEdge }: PlansTabProps = {}) {
+export function PlansTab({ onChatViewChange, pendingPaidActivityId, onPendingPaidActivityHandled, pendingNewPlanId, pendingNewPlanCity, onPendingNewPlanHandled, pendingJoinedGroup, onPendingJoinedGroupHandled, pendingDiscover, onPendingDiscoverHandled, onOpenEvents, onJoinActivity, onConfirmActivity, initialFilter = 'city', onSwipeBeyondEdge }: PlansTabProps = {}) {
   const { t, i18n } = useTranslation();
   const { style: plansSettlingGradientStyle } = useSettlingGradient("plans");
   const { selectedLanguage } = useLanguage();
@@ -271,7 +274,14 @@ export function PlansTab({ onChatViewChange, pendingPaidActivityId, onPendingPai
       }
     : {};
 
-  const { friends } = useFriends();
+  const { friends, isLoadingFriends } = useFriends();
+  // A nudge to bring people in. Shown to anyone with fewer than 3 friends; closing it hides it for a week, not forever.
+  const INVITE_NUDGE_KEY = "shake_invite_nudge_hidden_until";
+  const [inviteNudgeHidden, setInviteNudgeHidden] = useState(() => Number(localStorage.getItem(INVITE_NUDGE_KEY) ?? 0) > Date.now());
+  const hideInviteNudge = () => {
+    localStorage.setItem(INVITE_NUDGE_KEY, String(Date.now() + 7 * 86400_000));
+    setInviteNudgeHidden(true);
+  };
   const [friendPlans, setFriendPlans] = useState<PlanActivity[]>([]);
   const [isFriendPlansLoading, setIsFriendPlansLoading] = useState(false);
   const [showFriendsImportDialog, setShowFriendsImportDialog] = useState(false);
@@ -1299,6 +1309,33 @@ export function PlansTab({ onChatViewChange, pendingPaidActivityId, onPendingPai
     onPendingNewPlanHandled?.();
   }, [pendingNewPlanId, combinedPlansList, onPendingNewPlanHandled]);
 
+  // Land on the Dinner/Brunch group the user just joined (see pendingJoinedGroup) rather than the first plan in the list.
+  const joinedGroupCityRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pendingJoinedGroup || !selectedCity) return;
+    const elsewhere = normalizeCity(pendingJoinedGroup.city) !== normalizeCity(selectedCity);
+    // Switch to the tab that group lives in once, then wait for the list to load.
+    if (joinedGroupCityRef.current !== pendingJoinedGroup.city) {
+      joinedGroupCityRef.current = pendingJoinedGroup.city;
+      if (elsewhere !== showAllCities) { setShowAllCities(elsewhere); setShowFriendsOnly(false); return; }
+    }
+    const idx = combinedPlansList.findIndex((p) =>
+      p.isCarouselJoin && p.isJoined !== false &&
+      p.activity_type === pendingJoinedGroup.type &&
+      normalizeCity(p.city) === normalizeCity(pendingJoinedGroup.city));
+    if (idx < 0) {
+      if (hasCompletedFullFetch) { joinedGroupCityRef.current = null; onPendingJoinedGroupHandled?.(); } // not there: stop waiting
+      return;
+    }
+    if (combinedPlansList[idx].creator_name === "...") return; // still the quick-render pass
+    setFeedSourceList(swipeFeedList);
+    setFeedStartIndex(idx);
+    setFeedOpen(true);
+    joinedGroupCityRef.current = null;
+    onPendingJoinedGroupHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingJoinedGroup, selectedCity, combinedPlansList, hasCompletedFullFetch]);
+
   // Keep an already-open swipe feed's cards patched with fresh data as background
   // enrichment (creator name/avatar, promo_video_url, join counts) streams in.
   // feedSourceList is a snapshot taken at click time — without this, a card tapped
@@ -2288,7 +2325,8 @@ export function PlansTab({ onChatViewChange, pendingPaidActivityId, onPendingPai
           )}
         </div>
       ) : tabView === 'map' ? (
-        <div className="flex-1 min-h-0 px-4 pt-4 pb-4">
+        // The bottom bar floats over the page: leave its height free so the map's own buttons ("Center on ...") stay visible.
+        <div className="flex-1 min-h-0 px-4 pt-4 pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))]">
           <WorldMap
             activities={combinedPlansList}
             onActivityClick={(a) => {
@@ -2316,6 +2354,22 @@ export function PlansTab({ onChatViewChange, pendingPaidActivityId, onPendingPai
           <PlansEmptyState onJoinActivity={onJoinActivity ?? (() => {})} />
         ) : (
           <>
+            {!isLoadingFriends && friends.length < 3 && !inviteNudgeHidden && (
+              <div className="relative rounded-xl border border-gray-200 bg-white p-4 pr-9 shadow-sm">
+                <button type="button" onClick={hideInviteNudge} aria-label={t('common.close', 'Close')} className="absolute right-2.5 top-2.5 text-gray-400 hover:text-gray-600">
+                  <X className="w-4 h-4" />
+                </button>
+                <p className="text-sm font-bold text-gray-900">{t('plans.inviteNudgeTitle', 'Plans are better with your people')}</p>
+                <p className="mt-0.5 text-xs text-gray-500">{t('plans.inviteNudgeBody', 'See who from your contacts is on SHAKE and invite the rest by WhatsApp, text or email.')}</p>
+                <button
+                  type="button"
+                  onClick={() => setShowFriendsImportDialog(true)}
+                  className="mt-3 rounded-full bg-gray-900 px-4 py-2 text-xs font-semibold text-white"
+                >
+                  {t('plans.inviteNudgeCta', 'Invite friends')}
+                </button>
+              </div>
+            )}
             {/* Joined / own plans */}
             {activities.map((plan) => (
               <SwipeableCard

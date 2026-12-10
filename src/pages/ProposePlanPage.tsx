@@ -1050,12 +1050,12 @@ export default function ProposePlanPage() {
 
   // The first photo is the cover (and replaces any video: a plan has one hero item). It stays on the review
   // screen afterwards, so more photos can be added before moving on.
-  const uploadPickedImage = async (file: File) => {
+  const uploadPickedImage = async (file: File): Promise<boolean> => {
     setVideoError(null);
     setImageUploading(true);
     try {
       const publicUrl = await uploadImageToStorage(file);
-      if (!publicUrl) return;
+      if (!publicUrl) return false;
       stopAllTracks();
       if (recordedObjectUrl) { URL.revokeObjectURL(recordedObjectUrl); setRecordedObjectUrl(null); }
       setRecordedBlob(null);
@@ -1064,8 +1064,10 @@ export default function ProposePlanPage() {
       if (localVideoThumbnailUrl) URL.revokeObjectURL(localVideoThumbnailUrl);
       setLocalVideoThumbnailUrl(null);
       setPromoImageUrl(publicUrl);
+      return true;
     } catch {
       setVideoError("Upload failed. Please try again.");
+      return false;
     } finally {
       setImageUploading(false);
     }
@@ -1250,6 +1252,30 @@ export default function ProposePlanPage() {
       }
     });
   }, [effectiveCity, resolveSuggestedVenue]);
+
+  // ONE (the in-app agent) can open this screen with a plan already described: fill it in like a spoken plan.
+  const agentDraftAppliedRef = useRef(false);
+  const applyVoiceFieldsRef = useRef(applyVoiceFields);
+  applyVoiceFieldsRef.current = applyVoiceFields;
+  useEffect(() => {
+    if (agentDraftAppliedRef.current || editActivityId) return;
+    const draft = (location.state as { agentDraft?: Record<string, unknown> } | null)?.agentDraft;
+    if (!draft) return;
+    const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+    const timer = window.setTimeout(() => {
+      agentDraftAppliedRef.current = true;
+      applyVoiceFieldsRef.current({
+        activity_type: str(draft.activity_type),
+        note: str(draft.title) ?? str(draft.activity_type),
+        description: str(draft.description),
+        venue_name: str(draft.place),
+        date_hint: str(draft.when),
+        time_hint: str(draft.when),
+        city: str(draft.city),
+      });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [location.state, editActivityId]);
 
   const voiceNoAnswerMessage = () => t("createPlan.voiceNoAnswer", "Didn't catch an answer to this question — try again.");
 
@@ -1519,7 +1545,8 @@ export default function ProposePlanPage() {
     if (file.type.startsWith("image/") && picked.length > 1) {
       // Several photos at once: the first is the cover, the rest follow it into the gallery.
       const rest = picked.slice(1).filter((f) => f.type.startsWith("image/"));
-      void (async () => { await uploadPickedImage(file); await addExtraPhotos(rest); })();
+      // Only add the rest when the cover took: gallery photos without a cover leave the plan with no hero image.
+      void (async () => { if (await uploadPickedImage(file)) await addExtraPhotos(rest); })();
       return;
     }
     // One picker, either media type — route to whichever upload path fits

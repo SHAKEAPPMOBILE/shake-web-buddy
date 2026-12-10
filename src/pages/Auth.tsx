@@ -17,7 +17,7 @@ import { User, Lock, Eye, EyeOff, Mail, ArrowUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { isEmailPrefixName } from "@/lib/profileName";
 import { LanguagePill } from "@/components/LanguagePill";
-import { BirthdayPicker } from "@/components/BirthdayPicker";
+import { AgeSlider, ageFromDateOfBirth } from "@/components/AgeSlider";
 import { AvatarPicker, avatarOptions } from "@/components/AvatarPicker";
 import {
   AlertDialog,
@@ -103,7 +103,7 @@ type ProfileStepName = (typeof PROFILE_STEPS)[number];
 
 const PROFILE_BOT_QUESTIONS: Record<ProfileStepName, string> = {
   name: "What's your name? 👋",
-  birthday: "When's your birthday? 🎂",
+  birthday: "How old are you? 🎂",
   phone: "What's your phone number? 📱",
   gender: "How do you identify?",
   nationality: "Where are you from? 🌍",
@@ -360,16 +360,8 @@ export default function Auth() {
     return year !== "0000" && month !== "00" && day !== "00";
   };
 
-  const calculateAge = (birthDate: string): number => {
-    const today = new Date();
-    const birth = new Date(birthDate);
-    let age = today.getFullYear() - birth.getFullYear();
-    const monthDiff = today.getMonth() - birth.getMonth();
-    if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birth.getDate())) {
-      age--;
-    }
-    return age;
-  };
+  // Same maths as the slider (no UTC shift); an unreadable date counts as 0 so the 18+ check still refuses it.
+  const calculateAge = (birthDate: string): number => ageFromDateOfBirth(birthDate) ?? 0;
 
   const occupationSchema = z
     .string()
@@ -638,7 +630,7 @@ export default function Auth() {
   const getProfileStepAnswer = (s: ProfileStepName): string => {
     switch (s) {
       case "name": return name || "—";
-      case "birthday": return dateOfBirth || "—";
+      case "birthday": { const a = ageFromDateOfBirth(dateOfBirth); return a === null ? "—" : String(a); }
       case "phone": return phone.trim() || "Skipped";
       case "gender": return gender
         ? { woman: "Woman", man: "Man", other: "Other" }[gender] ?? gender
@@ -1215,7 +1207,9 @@ export default function Auth() {
     // "alone in a full page" request. Back still works to edit earlier answers.
     if (currentProfileStep === "avatar") {
       return (
-        <div className="fixed inset-0 z-50 flex flex-col bg-background">
+        // 100dvh (the visible height) instead of inset-0: in Android Chrome the layout box can be taller than what is on screen,
+        // which pushed "Complete Setup" below the fold so people could not finish signing up.
+        <div className="fixed inset-x-0 top-0 z-50 flex h-[100dvh] flex-col bg-background">
           <div
             className="relative flex flex-col items-center gap-2 px-4 border-b border-border/40 shrink-0"
             style={{ paddingTop: "max(env(safe-area-inset-top, 0px), 16px)", paddingBottom: "12px" }}
@@ -1246,7 +1240,7 @@ export default function Auth() {
             </div>
           </div>
 
-          <div className="flex-1 flex flex-col items-center justify-center px-4 gap-2">
+          <div className="min-h-0 flex-1 overflow-y-auto flex flex-col items-center justify-center px-4 gap-2">
             <h2 className="text-xl font-bold text-foreground mb-2">{PROFILE_BOT_QUESTIONS.avatar}</h2>
             <input ref={fileInputRef} type="file" accept="image/*" onChange={handleFileChange} className="hidden" />
             <input ref={cameraInputRef} type="file" accept="image/*" capture="user" onChange={handleFileChange} className="hidden" />
@@ -1423,7 +1417,7 @@ export default function Auth() {
             {currentProfileStep === "birthday" && (
               <div className="flex items-center gap-3">
                 <div className="flex-1">
-                  <BirthdayPicker value={dateOfBirth} onChange={setDateOfBirth} maxDate={getMaxDate()} />
+                  <AgeSlider value={dateOfBirth} onChange={setDateOfBirth} />
                 </div>
                 <button
                   type="button"

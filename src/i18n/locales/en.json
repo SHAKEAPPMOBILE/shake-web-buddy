@@ -301,7 +301,10 @@
     "noFriendsYet": "You haven't added any friends yet.",
     "noFriendPlans": "None of your friends have an upcoming plan right now.",
     "scrollView": "Scroll view",
-    "registerBtn": "Register"
+    "registerBtn": "Register",
+    "inviteNudgeTitle": "Plans are better with your people",
+    "inviteNudgeBody": "See who from your contacts is on SHAKE and invite the rest by WhatsApp, text or email.",
+    "inviteNudgeCta": "Invite friends"
   },
   "profile": {
     "title": "Profile",
@@ -965,7 +968,22 @@
     "noSearchResults": "No one found with that name.",
     "searchByName": "Or search by name",
     "searchPlaceholder": "Search by name…",
-    "searchTitle": "Find friends by name"
+    "searchTitle": "Find friends by name",
+    "importExplainerInvite": "Find friends from your contacts who are already on SHAKE, and invite the rest.",
+    "inviteMessage": "Hey {{name}}! I'm using SHAKE to join dinners, brunches and events with new people. Join a plan with me: {{link}}",
+    "inviteSent": "Invite sent to {{name}}",
+    "alreadyOnShake": "{{name}} is already on SHAKE",
+    "alreadyInvited": "You already invited {{name}}",
+    "inviteLimit": "That's enough emails for today. Try WhatsApp or text, or come back tomorrow.",
+    "inviteFailed": "Couldn't send that invite. Try again.",
+    "noOneToInvite": "Everyone in your contacts with a phone or email is already on SHAKE.",
+    "searchContacts": "Search your contacts…",
+    "invited": "Invited",
+    "text": "Text",
+    "searchForMore": "Search to find someone else in your {{count}} contacts.",
+    "tabOnShake": "On SHAKE ({{count}})",
+    "tabInvite": "Invite ({{count}})",
+    "beTheFirst": "Invite them"
   },
   "shakers": {
     "manageFriends": "My Friends",

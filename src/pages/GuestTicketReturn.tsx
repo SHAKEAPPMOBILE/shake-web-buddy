@@ -10,7 +10,7 @@ export default function GuestTicketReturn() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const sessionId = params.get("session_id");
-  const [state, setState] = useState<"waiting" | "slow" | "expired" | "problem">("waiting");
+  const [state, setState] = useState<"waiting" | "slow" | "expired" | "problem" | "full">("waiting");
 
   useEffect(() => {
     if (!sessionId) { navigate("/", { replace: true }); return; }
@@ -23,6 +23,7 @@ export default function GuestTicketReturn() {
       if (data?.success && data.token) { navigate(`/guest/${data.token}`, { replace: true }); return; }
       if (data?.status === "expired") { setState("expired"); return; }
       if (data?.status === "problem") { setState("problem"); return; }
+      if (data?.status === "full") { setState("full"); return; }
       if (tries >= 20) { setState("slow"); return; }
       setTimeout(poll, 2000);
     };
@@ -41,14 +42,16 @@ export default function GuestTicketReturn() {
         </div>
       ) : (
         <div className="flex max-w-xs flex-col items-center gap-3">
-          <span className="text-5xl">{state === "expired" ? "⌛" : "📬"}</span>
+          <span className="text-5xl">{state === "expired" ? "⌛" : state === "full" ? "😕" : "📬"}</span>
           <p className="text-white text-lg font-semibold">
-            {state === "expired" ? "That checkout expired" : state === "problem" ? "We're sorting out your ticket" : "Your ticket is on its way"}
+            {state === "expired" ? "That checkout expired" : state === "full" ? "That plan just filled up" : state === "problem" ? "We're sorting out your ticket" : "Your ticket is on its way"}
           </p>
           <p className="text-white/60 text-sm">
             {state === "expired"
               ? "You weren't charged. Open the plan link again to buy a ticket."
-              : "Your payment went through. Check your email in a minute: your ticket and QR code are in it. If nothing arrives, write to contact@shakeapp.today with the email you used."}
+              : state === "full"
+                ? "Someone took the last spot a moment before your payment went through. We've refunded you in full (it can take 5 to 10 days to show on your card) and emailed you the details. Sorry about that."
+                : "Your payment went through. Check your email in a minute: your ticket and QR code are in it. If nothing arrives, write to contact@shakeapp.today with the email you used."}
           </p>
         </div>
       )}

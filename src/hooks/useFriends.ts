@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "@/lib/app-toast";
 import { hashContactValues } from "@/lib/contactMatching";
+import { buildInvitable, type InvitableContact } from "@/lib/inviteContacts";
 
 export interface ContactMatch {
   user_id: string;
@@ -25,6 +26,8 @@ export function useFriends() {
   const { user } = useAuth();
   const [isImporting, setIsImporting] = useState(false);
   const [matches, setMatches] = useState<ContactMatch[]>([]);
+  /** Contacts not on SHAKE yet, to invite. Built on the phone from the matcher's answer; never uploaded. */
+  const [invitable, setInvitable] = useState<InvitableContact[]>([]);
   const [friends, setFriends] = useState<Friend[]>([]);
   const [pendingReceived, setPendingReceived] = useState<Friend[]>([]);
   const [pendingSent, setPendingSent] = useState<Friend[]>([]);
@@ -98,10 +101,11 @@ export function useFriends() {
       }
 
       const { contacts } = await Contacts.getContacts({
-        projection: { emails: true, phones: true },
+        projection: { name: true, emails: true, phones: true },
       });
 
       const extracted = contacts.map((c) => ({
+        name: c.name?.display || [c.name?.given, c.name?.family].filter(Boolean).join(" ") || "",
         emails: (c.emails ?? []).map((e) => e.address).filter((a): a is string => !!a),
         phones: (c.phones ?? []).map((p) => p.number).filter((n): n is string => !!n),
       }));
@@ -109,6 +113,7 @@ export function useFriends() {
       const hashes = await hashContactValues(extracted);
       if (hashes.length === 0) {
         setMatches([]);
+        setInvitable([]);
         return { success: true, matches: [] };
       }
 
@@ -125,6 +130,7 @@ export function useFriends() {
       if (error) throw error;
       const found: ContactMatch[] = data?.matches ?? [];
       setMatches(found);
+      setInvitable(await buildInvitable(extracted, new Set<string>((data?.matched_hashes ?? []) as string[])));
       return { success: true, matches: found };
     } catch (err) {
       console.error("[useFriends] importContactsAndMatch failed", err);
@@ -264,6 +270,7 @@ export function useFriends() {
   return {
     isImporting,
     matches,
+    invitable,
     friends,
     pendingReceived,
     pendingSent,

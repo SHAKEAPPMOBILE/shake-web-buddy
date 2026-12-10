@@ -102,3 +102,9 @@ verify_jwt = false
 
 [functions.create-guest-checkout]
 verify_jwt = false
+
+[functions.shake-agent]
+verify_jwt = false
+
+[functions.agent-invite-nearby]
+verify_jwt = false

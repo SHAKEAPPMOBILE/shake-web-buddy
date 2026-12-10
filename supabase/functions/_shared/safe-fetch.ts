@@ -7,8 +7,11 @@ const USER_AGENT = "SHAKE-EventCheck/1.0 (+https://www.shakeapp.today)";
 
 function isPrivateIp(ip: string): boolean {
   if (ip.includes(":")) {
+    // Only global unicast (2000::/3) counts as public. That rules out loopback, link-local, unique-local, IPv4-mapped
+    // (::ffff:a.b.c.d, in dotted or hex form, which can hide 127.x / 169.254.x) and NAT64 in one test; 6to4 (2002::/16)
+    // also embeds an IPv4 address, so it is refused too.
     const l = ip.toLowerCase();
-    return l === "::1" || l === "::" || l.startsWith("fc") || l.startsWith("fd") || l.startsWith("fe80") || l.startsWith("::ffff:127.") || l.startsWith("::ffff:10.") || l.startsWith("::ffff:192.168.");
+    return !/^[23]/.test(l) || l.startsWith("2002:");
   }
   const p = ip.split(".").map(Number);
   if (p.length !== 4 || p.some((n) => !Number.isInteger(n))) return true;

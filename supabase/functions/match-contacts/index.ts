@@ -44,7 +44,7 @@ serve(async (req) => {
     const body = await req.json();
     const hashes: string[] = Array.isArray(body?.hashes) ? body.hashes : [];
     if (hashes.length === 0) {
-      return new Response(JSON.stringify({ matches: [] }), {
+      return new Response(JSON.stringify({ matches: [], matched_hashes: [] }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
         status: 200,
       });
@@ -56,6 +56,9 @@ serve(async (req) => {
     // the client never learns anything about non-matching users, and we
     // never store or log anyone's raw contact list.
     const matchedUserIds = new Set<string>();
+    // Which of the hashes the phone sent hit a member. The phone already holds them, so this leaks nothing; it lets the app
+    // tell which contacts are NOT on SHAKE yet (to offer an invite) without the server ever seeing those contacts.
+    const matchedHashes = new Set<string>();
     let page = 1;
     const perPage = 1000;
     while (true) {
@@ -68,12 +71,12 @@ serve(async (req) => {
         if (u.id === requester.id) continue;
         if (u.email) {
           const h = await sha256Hex(u.email.trim().toLowerCase());
-          if (hashSet.has(h)) matchedUserIds.add(u.id);
+          if (hashSet.has(h)) { matchedUserIds.add(u.id); matchedHashes.add(h); }
         }
         if (u.phone) {
           const digitsOnly = u.phone.replace(/\D/g, "");
           const h = await sha256Hex(digitsOnly);
-          if (hashSet.has(h)) matchedUserIds.add(u.id);
+          if (hashSet.has(h)) { matchedUserIds.add(u.id); matchedHashes.add(h); }
         }
       }
 
@@ -93,13 +96,13 @@ serve(async (req) => {
       const digitsOnly = String(row.phone).replace(/\D/g, "");
       if (!digitsOnly) continue;
       const h = await sha256Hex(digitsOnly);
-      if (hashSet.has(h)) matchedUserIds.add(row.user_id);
+      if (hashSet.has(h)) { matchedUserIds.add(row.user_id); matchedHashes.add(h); }
     }
 
     logStep("Matched users", { count: matchedUserIds.size });
 
     if (matchedUserIds.size === 0) {
-      return new Response(JSON.stringify({ matches: [] }), {
+      return new Response(JSON.stringify({ matches: [], matched_hashes: [] }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
         status: 200,
       });
@@ -142,7 +145,7 @@ serve(async (req) => {
       };
     });
 
-    return new Response(JSON.stringify({ matches }), {
+    return new Response(JSON.stringify({ matches, matched_hashes: Array.from(matchedHashes) }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
       status: 200,
     });

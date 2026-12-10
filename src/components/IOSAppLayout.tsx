@@ -1,5 +1,7 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { IOSTabBar } from "./IOSTabBar";
+import { ShakeAgent, type AgentOffer } from "./agent/ShakeAgent";
+import { NearbyInviteHost } from "./agent/NearbyInviteHost";
 import { HomeTab } from "./ios/HomeTab";
 import { PlansTab } from "./ios/PlansTab";
 import { ChatTab } from "./ios/ChatTab";
@@ -66,6 +68,21 @@ export function IOSAppLayout() {
   const [pendingNewPlanId, setPendingNewPlanId] = useState<string | null>(null);
   // The city that plan is in, when known (imported events can be in another city than the person's own).
   const [pendingNewPlanCity, setPendingNewPlanCity] = useState<string | null>(null);
+  // The Dinner/Brunch group the user just joined: Plans opens on it the next time it is shown (within 10 minutes),
+  // instead of landing on whatever plan happens to be first in the list.
+  const [justJoinedGroup, setJustJoinedGroup] = useState<{ type: string; city: string; at: number } | null>(null);
+  // ONE offers to ask people nearby once the "You're in!" celebration for that join has closed.
+  const [agentOffer, setAgentOffer] = useState<AgentOffer | null>(null);
+  const lastJoinRef = useRef<{ type: string; city: string } | null>(null);
+  const wasJoinedConfirmationOpen = useRef(false);
+  useEffect(() => {
+    if (wasJoinedConfirmationOpen.current && !showJoinedConfirmation && lastJoinRef.current) {
+      const j = lastJoinRef.current;
+      lastJoinRef.current = null;
+      setAgentOffer({ type: j.type, city: j.city, nonce: Date.now() });
+    }
+    wasJoinedConfirmationOpen.current = showJoinedConfirmation;
+  }, [showJoinedConfirmation]);
   // Home's "Find on the web" card sends people to Plans to run the search there.
   const [pendingDiscover, setPendingDiscover] = useState(false);
   const [duplicateActivityBlock, setDuplicateActivityBlock] = useState<{
@@ -607,6 +624,8 @@ export function IOSAppLayout() {
 
     const result = await joinActivity(activity, cityOverride);
     if (result.success) {
+      setJustJoinedGroup({ type: activity, city: targetCity, at: Date.now() });
+      lastJoinRef.current = { type: activity, city: targetCity };
       // Confetti + ding are now fired inside ActivityJoinedConfirmation (phase 1)
       // Show the single confirmation modal (celebration phase → venue phase internally)
       setShowJoinedConfirmation(true);
@@ -711,6 +730,8 @@ export function IOSAppLayout() {
             pendingNewPlanId={pendingNewPlanId}
             pendingNewPlanCity={pendingNewPlanCity}
             onPendingNewPlanHandled={() => { setPendingNewPlanId(null); setPendingNewPlanCity(null); }}
+            pendingJoinedGroup={justJoinedGroup && Date.now() - justJoinedGroup.at < 10 * 60 * 1000 ? justJoinedGroup : null}
+            onPendingJoinedGroupHandled={() => setJustJoinedGroup(null)}
             pendingDiscover={pendingDiscover}
             onPendingDiscoverHandled={() => setPendingDiscover(false)}
             onOpenEvents={() => openNearYou("plans")}
@@ -859,6 +880,19 @@ export function IOSAppLayout() {
 
         />
       )}
+
+      {user && (
+        <ShakeAgent
+          activeTab={activeTab}
+          city={selectedCity}
+          hidden={isInFullPageChat || showJoinedConfirmation || showActivityDialog}
+          offer={agentOffer}
+          onOfferHandled={() => setAgentOffer(null)}
+          onNavigateTab={(tab) => handleTabChange(tab)}
+          onJoinGroup={(a, c) => handleHomeActivitySelect(a, c)}
+        />
+      )}
+      {user && <NearbyInviteHost onJoinGroup={(a, c) => handleHomeActivitySelect(a, c)} />}
 
       {/* Dialogs */}
       <ActivitySelectionDialog

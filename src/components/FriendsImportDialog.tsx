@@ -9,6 +9,7 @@ import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useTranslation } from "react-i18next";
 import { useFriends, ContactMatch } from "@/hooks/useFriends";
 import catHead from "@/assets/onboarding/cat-head.png";
+import { InviteContactsList } from "@/components/InviteContactsList";
 
 interface FriendsImportDialogProps {
   open: boolean;
@@ -79,6 +80,7 @@ export function FriendsImportDialog({ open, onOpenChange }: FriendsImportDialogP
   const {
     isImporting,
     matches,
+    invitable,
     importContactsAndMatch,
     searchUsersByName,
     sendFriendRequest,
@@ -87,6 +89,7 @@ export function FriendsImportDialog({ open, onOpenChange }: FriendsImportDialogP
     acceptFriendRequest,
   } = useFriends();
   const [mode, setMode] = useState<"intro" | "contacts" | "search">("intro");
+  const [contactsTab, setContactsTab] = useState<"onShake" | "invite">("onShake");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [isSending, setIsSending] = useState(false);
 
@@ -106,6 +109,8 @@ export function FriendsImportDialog({ open, onOpenChange }: FriendsImportDialogP
     const result = await importContactsAndMatch();
     if (result.success) {
       setMode("contacts");
+      // Nobody matched: go straight to the people to invite instead of a dead end.
+      setContactsTab(result.matches.length > 0 ? "onShake" : "invite");
       applyDefaultSelection(result.matches);
     }
   };
@@ -160,6 +165,7 @@ export function FriendsImportDialog({ open, onOpenChange }: FriendsImportDialogP
 
   const resetState = () => {
     setMode("intro");
+    setContactsTab("onShake");
     setSelected(new Set());
     setSearchQuery("");
     setSearchResults([]);
@@ -198,7 +204,7 @@ export function FriendsImportDialog({ open, onOpenChange }: FriendsImportDialogP
           <div className="flex flex-col items-center text-center gap-4 py-8">
             <img src={catHead} alt="" className="w-20 h-20 object-contain" />
             <p className="text-sm text-muted-foreground max-w-xs">
-              {t("friends.importExplainer", "Find friends from your contacts, already on SHAKE.")}
+              {t("friends.importExplainerInvite", "Find friends from your contacts who are already on SHAKE, and invite the rest.")}
             </p>
             <Button
               onClick={handleImport}
@@ -273,15 +279,39 @@ export function FriendsImportDialog({ open, onOpenChange }: FriendsImportDialogP
           </div>
         )}
 
-        {mode === "contacts" && matches.length === 0 && (
+        {mode === "contacts" && (
+          <div className="flex items-center gap-1 rounded-full bg-gray-100 p-1 text-sm font-medium shrink-0">
+            {(["onShake", "invite"] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setContactsTab(tab)}
+                className={`flex-1 rounded-full py-1.5 transition-colors ${contactsTab === tab ? "bg-white shadow-sm text-gray-900" : "text-gray-500"}`}
+              >
+                {tab === "onShake"
+                  ? t("friends.tabOnShake", "On SHAKE ({{count}})", { count: matches.length })
+                  : t("friends.tabInvite", "Invite ({{count}})", { count: invitable.length })}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {mode === "contacts" && contactsTab === "invite" && <InviteContactsList contacts={invitable} />}
+
+        {mode === "contacts" && contactsTab === "onShake" && matches.length === 0 && (
           <div className="flex flex-col items-center text-center gap-3 py-10">
             <p className="text-sm text-muted-foreground">
               {t("friends.noMatches", "None of your contacts are on SHAKE yet.")}
             </p>
+            {invitable.length > 0 && (
+              <Button onClick={() => setContactsTab("invite")} className="bg-gray-900 text-white hover:bg-gray-800">
+                {t("friends.beTheFirst", "Invite them")}
+              </Button>
+            )}
           </div>
         )}
 
-        {mode === "contacts" && matches.length > 0 && (
+        {mode === "contacts" && contactsTab === "onShake" && matches.length > 0 && (
           <>
             <div className="flex items-center justify-between px-1">
               <p className="text-sm text-muted-foreground">

@@ -11,6 +11,8 @@ const corsHeaders = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
+const TRACKING = /^(utm_|fbclid$|gclid$|msclkid$|mc_|igshid$|ref$|ref_|source$|_hs)/i;
+
 async function sha1(text: string): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(text));
   return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -43,12 +45,34 @@ serve(async (req) => {
     const note = full.length > 50 ? `${full.slice(0, 49).trimEnd()}…` : full;
     const description = full.length > 50 ? [full, ev.description].filter(Boolean).join("\n\n") : ev.description;
 
-    let clean = ev.url as string;
-    try { const u = new URL(clean); u.search = ""; clean = u.toString(); } catch { /* keep as is */ }
-    const uid = `web:${await sha1(clean)}`;
+    // The shared plan's key = the event's page (its identifying query parameters kept, tracking ones dropped) + its start
+    // time, so two different events never merge and a weekly event gets one plan per date. KEEP IN SYNC with src/lib/webEvents.ts.
+    const eventUrl = ev.url as string;
+    let pageKey = eventUrl;
+    try {
+      const u = new URL(eventUrl);
+      for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k);
+      u.searchParams.sort();
+      pageKey = u.toString();
+    } catch { /* keep as is */ }
+    const startsStamp = new Date(ev.starts_at).toISOString();
+    const uid = `web:${await sha1(`${pageKey}|${startsStamp}`)}`;
+    // Plans made before this change were keyed on the address with the whole query string removed: reuse one only when it
+    // starts at the very same time, so people who already joined stay in the same plan.
+    let legacy = eventUrl;
+    try { const u = new URL(eventUrl); u.search = ""; legacy = u.toString(); } catch { /* keep as is */ }
+    const legacyUid = `web:${await sha1(legacy)}`;
 
-    const find = async () => (await supabase.from("user_activities").select("id, activity_type, city").eq("external_uid", uid).eq("is_web_event", true).maybeSingle()).data;
-    let plan = await find();
+    type Plan = { id: string; activity_type: string; city: string };
+    const find = async (): Promise<Plan | null> => {
+      const { data: rows } = await supabase.from("user_activities").select("id, activity_type, city, external_uid, scheduled_for")
+        .in("external_uid", [uid, legacyUid]).eq("is_web_event", true);
+      const list = rows ?? [];
+      return list.find((r) => r.external_uid === uid)
+        ?? list.find((r) => r.external_uid === legacyUid && r.scheduled_for && new Date(r.scheduled_for).getTime() === new Date(ev.starts_at).getTime())
+        ?? null;
+    };
+    let plan: Plan | null = await find();
     if (!plan) {
       const { data: created, error } = await supabase.from("user_activities").insert({
         user_id: hostId, external_uid: uid, external_url: ev.url, is_web_event: true,

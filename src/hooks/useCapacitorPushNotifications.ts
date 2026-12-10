@@ -97,6 +97,9 @@ export function useCapacitorPushNotifications() {
               })
               .catch((err) => console.warn("[Push] In-app review failed:", err));
           }
+        } else if (data.type === "nearby_invite") {
+          // The invite card (NearbyInviteHost) shows itself on Home.
+          navigate("/", { state: { activeTab: "home" } });
         } else if (data.invite_activity_id) {
           // A friend invited you to their plan — open its invite page.
           navigate(`/invite/${encodeURIComponent(data.invite_activity_id)}`);

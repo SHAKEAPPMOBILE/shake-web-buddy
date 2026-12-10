@@ -20,6 +20,9 @@ import {
 } from "@/components/ui/dialog";
 import { getDisplayAvatarUrl } from "@/lib/avatar";
 import { cn } from "@/lib/utils";
+import { useCity } from "@/contexts/CityContext";
+import { SHAKE_CITIES } from "@/data/cities";
+import { formatDistance, usesMiles } from "@/lib/distance";
 
 interface Participant {
   user_id: string;
@@ -51,7 +54,27 @@ export function GlobalParticipantsSection() {
   } | null>(null);
   const { user, isPremium, checkSubscription } = useAuth();
   const { blockedUserIds } = useBlockedUsers();
+  const { selectedCity } = useCity();
   const isInitialLoad = useRef(true);
+  // Approximate km from the viewer's city to each member's (city-level, see shakers_distance); members with no known city are absent.
+  const [distances, setDistances] = useState<Map<string, number>>(new Map());
+  const viewerCity = useMemo(() => SHAKE_CITIES.find((c) => c.name === selectedCity) ?? null, [selectedCity]);
+  const miles = useMemo(() => usesMiles(viewerCity?.country), [viewerCity]);
+
+  useEffect(() => {
+    if (!viewerCity || !user?.id) { setDistances(new Map()); return; }
+    let cancelled = false;
+    (async () => {
+      const { data, error } = await (supabase as any).rpc("shakers_distance", {
+        p_lat: viewerCity.lat,
+        p_lng: viewerCity.lng,
+        p_cities: SHAKE_CITIES.map((c) => ({ name: c.name, lat: c.lat, lng: c.lng })),
+      });
+      if (cancelled || error || !Array.isArray(data)) return;
+      setDistances(new Map((data as { user_id: string; distance_km: number }[]).map((r) => [r.user_id, r.distance_km])));
+    })();
+    return () => { cancelled = true; };
+  }, [viewerCity, user?.id]);
 
   // Seeded random for consistent shuffling (changes twice per week)
   const getWeekSeed = (): number => {
@@ -228,10 +251,13 @@ export function GlobalParticipantsSection() {
     setShowPremiumDialog(true);
   };
 
+  // Closest first; members whose position isn't known keep their usual order at the end.
   const unblockedParticipants = useMemo(() => {
     const blockedSet = new Set(blockedUserIds);
-    return participants.filter((p) => !blockedSet.has(p.user_id));
-  }, [participants, blockedUserIds]);
+    const list = participants.filter((p) => !blockedSet.has(p.user_id));
+    if (distances.size === 0) return list;
+    return [...list].sort((a, b) => (distances.get(a.user_id) ?? Infinity) - (distances.get(b.user_id) ?? Infinity));
+  }, [participants, blockedUserIds, distances]);
 
   const filteredParticipants = searchQuery.trim()
     ? unblockedParticipants.filter((p) =>
@@ -407,6 +433,9 @@ export function GlobalParticipantsSection() {
                         <p className="font-medium text-sm text-gray-900">
                           {isCurrentUser ? "You" : participant.name || "Shaker"}
                         </p>
+                        {distances.has(participant.user_id) && !isCurrentUser && (
+                          <p className="text-xs text-gray-500">{formatDistance(distances.get(participant.user_id)!, miles)}</p>
+                        )}
                       </button>
                     </div>
                   );
@@ -493,6 +522,9 @@ export function GlobalParticipantsSection() {
                             <p className="font-medium text-sm text-gray-900">
                               {isCurrentUser ? "You" : participant.name || "Shaker"}
                             </p>
+                            {distances.has(participant.user_id) && !isCurrentUser && (
+                              <p className="text-xs text-gray-500">{formatDistance(distances.get(participant.user_id)!, miles)}</p>
+                            )}
                           </button>
                         </div>
                       );

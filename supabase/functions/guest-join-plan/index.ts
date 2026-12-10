@@ -143,6 +143,9 @@ serve(async (req) => {
         .single();
       if (insertError || !insertedRow) {
         console.error("[guest-join-plan] insert error:", insertError);
+        if (/plan_full/.test(insertError?.message ?? "")) {
+          return new Response(JSON.stringify({ error: "This plan is full" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        }
         return new Response(JSON.stringify({ error: "Could not join the plan" }), {
           status: 500,
           headers: { ...corsHeaders, "Content-Type": "application/json" },

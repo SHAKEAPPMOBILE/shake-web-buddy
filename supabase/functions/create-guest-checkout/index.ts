@@ -3,7 +3,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import Stripe from "https://esm.sh/stripe@18.5.0";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
-import { DEFAULT_CAPACITY, EMAIL_RE, SITE, resolvePrice } from "../_shared/guest-tickets.ts";
+import { EMAIL_RE, SITE, resolvePrice, resendGuestTicket } from "../_shared/guest-tickets.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -45,16 +45,20 @@ serve(async (req) => {
     if ("error" in price) return json({ error: price.error }, 400);
 
     // Already holds a ticket for this plan: send them to it instead of charging twice.
-    const { data: held } = await supabase.from("guest_joins").select("token").eq("join_key", plan.id).eq("email", email).not("ticket_code", "is", null).maybeSingle();
-    if (held) return json({ already: true, token: held.token });
+    // The caller is anonymous and only typed an email, so never return the ticket link: email it to that address instead.
+    const { data: held } = await supabase.from("guest_joins").select("id").eq("join_key", plan.id).eq("email", email).not("ticket_code", "is", null).maybeSingle();
+    if (held) {
+      await resendGuestTicket(supabase, plan.id, email).catch((e) => console.error("[create-guest-checkout] resend failed:", e));
+      return json({ already: true });
+    }
 
-    // Seats left: members who joined + guests who hold a ticket and have not signed up since (a claimed ticket is already a member).
-    const cap = plan.capacity ?? DEFAULT_CAPACITY;
-    const [{ count: members }, { count: guests }] = await Promise.all([
-      supabase.from("activity_joins").select("id", { count: "exact", head: true }).eq("activity_id", plan.id),
-      supabase.from("guest_joins").select("id", { count: "exact", head: true }).eq("activity_id", plan.id).is("claimed_by", null),
+    // Seats left, by the same rule the database enforces when the ticket is created (members + unclaimed guests; a user plan
+    // with no capacity is unlimited). This is only a friendly early "full": the real guard is at the moment of payment.
+    const [{ data: cap }, { data: taken }] = await Promise.all([
+      supabase.rpc("plan_capacity", { p_activity: plan.id }),
+      supabase.rpc("plan_seats_taken", { p_activity: plan.id }),
     ]);
-    if ((members ?? 0) + (guests ?? 0) >= cap) return json({ error: "This plan is full" }, 400);
+    if (typeof cap === "number" && (taken ?? 0) >= cap) return json({ error: "This plan is full" }, 400);
 
     const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY") ?? "", { apiVersion: "2025-08-27.basil" });
     const origin = safeOrigin(req);
