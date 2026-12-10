@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Haptics, ImpactStyle } from "@capacitor/haptics";
-import { Mic, Send, Square, Volume2, VolumeX, X, Loader2, CalendarDays, MapPin } from "lucide-react";
+import { Mic, MicOff, Send, Volume2, VolumeX, X, Loader2, CalendarDays, MapPin } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,7 @@ export const AGENT_NAME = "ONE";
 
 type Tab = "home" | "plans" | "chat" | "profile";
 
+type AskPayload = { text?: string; audio?: { base64: string; mime: string } };
 interface AgentAction { type: string; [k: string]: unknown }
 interface AgentCard { kind: "event" | "plan"; id: string; title: string; when?: string | null; place?: string | null; image?: string | null; url?: string | null }
 interface Msg { id: number; role: "user" | "assistant"; text: string; actions?: AgentAction[]; cards?: AgentCard[] }
@@ -42,9 +43,9 @@ const DEFAULT_SPOT: Record<Tab, { side: "left" | "right"; bottom: number }> = {
 const SPOT_KEY = "shake_agent_spot_v1";
 const VOICE_KEY = "shake_agent_voice_v1";
 const SIZE = 62;
-const MAX_REC_SECONDS = 20;
+const MAX_UTTERANCE_MS = 20000;
 const VAD_SILENCE_MS = 1100; // quiet this long after speaking = done talking
-const VAD_NO_SPEECH_MS = 8000; // nobody spoke at all: close the mic
+const PREROLL_MS = 1500; // how much quiet we keep before a voice starts (so the first word is never clipped)
 
 const blobToBase64 = (blob: Blob): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -90,19 +91,23 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [recording, setRecording] = useState(false);
-  const [seconds, setSeconds] = useState(0);
+  const [hearing, setHearing] = useState(false);
+  const [micMuted, setMicMuted] = useState(false);
+  const [visible, setVisible] = useState(() => !document.hidden);
   const [speaking, setSpeaking] = useState(false);
   const [voiceOn, setVoiceOn] = useState(() => localStorage.getItem(VOICE_KEY) !== "0");
   const [gaze, setGaze] = useState<{ x: number; y: number } | undefined>();
-  const recRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  const timerRef = useRef<number>();
-  const vadRef = useRef<{ ctx?: AudioContext; raf?: number }>({});
+  const speakingRef = useRef(false);
+  const msgsRef = useRef<Msg[]>([]);
+  const inflightRef = useRef(false);
+  const supersededRef = useRef(false);
+  const queueRef = useRef<AskPayload[]>([]);
+  const liveGen = useRef(0);
+  const liveTeardown = useRef<(() => void) | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [bubble, setBubble] = useState<{ text: string; yes?: () => void; no?: () => void; yesLabel?: string; noLabel?: string } | null>(null);
 
-  const mood: MascotMood = recording ? "listening" : busy ? "thinking" : speaking ? "talking" : bubble ? "happy" : "idle";
+  const mood: MascotMood = hearing ? "listening" : busy ? "thinking" : speaking ? "talking" : bubble ? "happy" : "idle";
 
   // eyes follow the finger
   useEffect(() => {
@@ -156,11 +161,20 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
 
   const stopSpeaking = () => { try { window.speechSynthesis?.cancel(); audioRef.current?.pause(); } catch { /* */ } setSpeaking(false); };
 
+  useEffect(() => { speakingRef.current = speaking; }, [speaking]);
+  const addMsg = useCallback((m: Msg) => { msgsRef.current = [...msgsRef.current, m]; setMsgs(msgsRef.current); }, []);
+
   // ---- talking to the function ----
-  const ask = useCallback(async (payload: { text?: string; audio?: { base64: string; mime: string } }) => {
+  const askRef = useRef<(p: AskPayload) => void | Promise<void>>();
+  const ask = useCallback(async (payload: AskPayload) => {
+    // Already thinking about something and the person said more: let that finish (we keep what they said), drop its reply,
+    // and answer everything together once the new message is in.
+    if (inflightRef.current) { queueRef.current.push(payload); supersededRef.current = true; stopSpeaking(); return; }
+    inflightRef.current = true;
+    supersededRef.current = false;
     setBusy(true);
     stopSpeaking();
-    const history = msgs.slice(-8).map((m) => ({ role: m.role, content: m.text }));
+    const history = msgsRef.current.slice(-8).map((m) => ({ role: m.role, content: m.text }));
     try {
       const { data, error } = await supabase.functions.invoke("shake-agent", {
         body: {
@@ -172,110 +186,149 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
       const heard: string = payload.audio ? (data?.transcript ?? "") : (payload.text ?? "");
-      setMsgs((m) => {
-        const next = [...m];
-        if (payload.audio) {
-          if (heard) next.push({ id: msgSeq++, role: "user", text: heard });
-        }
-        if (data?.reply) next.push({ id: msgSeq++, role: "assistant", text: data.reply, actions: data.actions ?? [], cards: data.cards ?? [] });
-        return next;
-      });
-      if (payload.audio && !heard) {
-        setMsgs((m) => [...m, { id: msgSeq++, role: "assistant", text: t("agent.didntCatch", "Didn't catch that, say it again?") }]);
-      } else if (data?.reply) {
+      if (payload.audio && heard) addMsg({ id: msgSeq++, role: "user", text: heard });
+      const dropped = supersededRef.current || queueRef.current.length > 0;
+      // Nothing intelligible (a cough, a noise) is ignored quietly: the mic is always on now, so no "didn't catch that" spam.
+      if (!dropped && data?.reply && (!payload.audio || heard)) {
+        addMsg({ id: msgSeq++, role: "assistant", text: data.reply, actions: data.actions ?? [], cards: data.cards ?? [] });
         if (payload.audio && voiceOn) { if (data.audio_base64) playAudio(data.audio_base64); else speak(data.reply); }
       }
     } catch (e) {
       console.error("[agent]", e);
-      setMsgs((m) => [...m, { id: msgSeq++, role: "assistant", text: t("agent.error", "Oops, glitch on my side. Try again?") }]);
+      addMsg({ id: msgSeq++, role: "assistant", text: t("agent.error", "Oops, glitch on my side. Try again?") });
     } finally {
-      setBusy(false);
+      inflightRef.current = false;
+      const next = queueRef.current.shift();
+      if (next) void askRef.current?.(next); else setBusy(false);
     }
-  }, [msgs, city, tab, i18n.language, user, speak, playAudio, voiceOn, t]);
+  }, [city, tab, i18n.language, user, speak, playAudio, voiceOn, t, addMsg]);
+  askRef.current = ask;
 
   const sendText = () => {
     const text = input.trim();
     if (!text || busy) return;
     setInput("");
-    setMsgs((m) => [...m, { id: msgSeq++, role: "user", text }]);
+    addMsg({ id: msgSeq++, role: "user", text });
     ask({ text });
   };
 
-  const startRecording = async () => {
-    if (recording || busy) return;
-    stopSpeaking();
+  // ---- always-on listening while the panel is open ----
+  // One mic stream stays open. A recorder runs on a short rolling window; when a voice shows up the recording is kept, and when it
+  // goes quiet it is sent. Talking over ONE (even while she speaks) cuts her off and starts the next message.
+  const stopLive = useCallback(() => {
+    liveGen.current++;
+    liveTeardown.current?.();
+    liveTeardown.current = null;
+    setHearing(false);
+  }, []);
+
+  const startLive = useCallback(async () => {
+    if (liveTeardown.current) return;
+    const gen = ++liveGen.current;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      if (gen !== liveGen.current) { stream.getTracks().forEach((tr) => tr.stop()); return; }
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new Ctx();
+      void ctx.resume().catch(() => {});
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      const buf = new Float32Array(analyser.fftSize);
       const mimeType = MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
-      const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-      chunksRef.current = [];
-      rec.ondataavailable = (e) => { if (e.data.size) chunksRef.current.push(e.data); };
-      let heardSpeech = false, discard = false;
-      rec.onstop = async () => {
-        stopVad();
-        stream.getTracks().forEach((tr) => tr.stop());
-        window.clearInterval(timerRef.current);
-        setRecording(false);
-        // Nobody said anything (we closed on the silence timeout): don't send an empty clip.
-        if (discard) return;
-        const blob = new Blob(chunksRef.current, { type: rec.mimeType || mimeType || "audio/webm" });
-        if (blob.size < 1200) return;
-        ask({ audio: { base64: await blobToBase64(blob), mime: blob.type } });
+
+      interface Seg { rec: MediaRecorder; chunks: Blob[]; startedAt: number; lastVoice: number; heard: boolean }
+      let alive = true;
+      let seg: Seg | null = null;
+      let raf = 0;
+      let floor = 0.006, calib = 0, calibN = 0, voicedMs = 0, lastTick = performance.now();
+
+      const begin = () => {
+        const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+        const s: Seg = { rec, chunks: [], startedAt: performance.now(), lastVoice: 0, heard: false };
+        rec.ondataavailable = (e) => { if (e.data.size) s.chunks.push(e.data); };
+        rec.start();
+        seg = s;
       };
-      recRef.current = rec;
-      rec.start();
-      // Voice activity detection: send automatically once the person stops talking, no tap needed.
-      try {
-        const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        const ctx = new Ctx();
-        void ctx.resume().catch(() => {});
-        const analyser = ctx.createAnalyser();
-        analyser.fftSize = 1024;
-        ctx.createMediaStreamSource(stream).connect(analyser);
-        const buf = new Float32Array(analyser.fftSize);
-        const startedAt = performance.now();
-        let noise = 0, noiseN = 0, lastVoice = startedAt;
-        const tick = () => {
-          analyser.getFloatTimeDomainData(buf);
-          let sum = 0;
-          for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
-          const rms = Math.sqrt(sum / buf.length);
-          const now = performance.now();
-          if (now - startedAt < 350) {
-            // first moments: learn the room's background noise
-            noise += rms; noiseN++;
-          } else {
-            const floor = noiseN ? noise / noiseN : 0.005;
-            const threshold = Math.max(floor * 2.5, 0.018);
-            if (rms > threshold) { heardSpeech = true; lastVoice = now; }
-            if (heardSpeech && now - lastVoice > VAD_SILENCE_MS) { stopRecording(); return; }
-            if (!heardSpeech && now - startedAt > VAD_NO_SPEECH_MS) { discard = true; stopRecording(); return; }
-          }
-          vadRef.current.raf = requestAnimationFrame(tick);
+      const finish = (send: boolean) => {
+        const s = seg;
+        seg = null;
+        if (!s) return;
+        s.rec.onstop = async () => {
+          if (!send) return;
+          const blob = new Blob(s.chunks, { type: s.rec.mimeType || mimeType || "audio/webm" });
+          if (blob.size < 1200) return;
+          void askRef.current?.({ audio: { base64: await blobToBase64(blob), mime: blob.type } });
         };
-        vadRef.current = { ctx, raf: requestAnimationFrame(tick) };
-      } catch {
-        // No Web Audio: fall back to tap-to-stop.
-      }
-      setRecording(true);
-      setSeconds(0);
-      Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
-      timerRef.current = window.setInterval(() => {
-        setSeconds((s) => { if (s + 1 >= MAX_REC_SECONDS) stopRecording(); return s + 1; });
-      }, 1000);
+        try { if (s.rec.state !== "inactive") s.rec.stop(); } catch { /* */ }
+        setHearing(false);
+        if (alive) begin();
+      };
+
+      const tick = () => {
+        if (!alive) return;
+        const now = performance.now();
+        const dt = Math.min(now - lastTick, 100);
+        lastTick = now;
+        analyser.getFloatTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+        const rms = Math.sqrt(sum / buf.length);
+        if (calibN < 20) { calib += rms; calibN++; floor = Math.min(0.02, Math.max(0.003, calib / calibN)); }
+        const talking = speakingRef.current;
+        // While ONE is talking her own voice can leak into the mic, so cutting in takes a clearly louder, longer voice.
+        const thr = Math.max(floor * (talking ? 5 : 2.5), talking ? 0.045 : 0.018);
+        const voiced = rms > thr;
+        voicedMs = voiced ? voicedMs + dt : Math.max(0, voicedMs - dt * 2);
+        if (!voiced && !seg?.heard && calibN >= 20) floor = Math.min(0.02, floor * 0.98 + rms * 0.02);
+        const s = seg;
+        if (s) {
+          if (voiced) s.lastVoice = now;
+          if (!s.heard && voicedMs >= (talking ? 260 : 120)) {
+            s.heard = true;
+            if (talking) stopSpeaking();
+            setHearing(true);
+            Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+          }
+          if (s.heard) {
+            if (now - s.lastVoice > VAD_SILENCE_MS || now - s.startedAt > MAX_UTTERANCE_MS) finish(true);
+          } else if (now - s.startedAt > PREROLL_MS && voicedMs === 0) {
+            finish(false); // nobody spoke: roll the window forward
+          }
+        }
+        raf = requestAnimationFrame(tick);
+      };
+
+      liveTeardown.current = () => {
+        alive = false;
+        cancelAnimationFrame(raf);
+        const s = seg;
+        seg = null;
+        if (s) { s.rec.onstop = null; try { if (s.rec.state !== "inactive") s.rec.stop(); } catch { /* */ } }
+        stream.getTracks().forEach((tr) => tr.stop());
+        void ctx.close().catch(() => {});
+      };
+      begin();
+      raf = requestAnimationFrame(tick);
     } catch (e) {
+      if (gen !== liveGen.current) return;
       console.error("[agent] mic", e);
-      setMsgs((m) => [...m, { id: msgSeq++, role: "assistant", text: t("agent.micBlocked", "I can't use your mic. Allow it for SHAKE in Settings, or just type to me.") }]);
+      addMsg({ id: msgSeq++, role: "assistant", text: t("agent.micBlocked", "I can't use your mic. Allow it for SHAKE in Settings, or just type to me.") });
+      setMicMuted(true);
     }
-  };
-  const stopRecording = () => { try { recRef.current?.state === "recording" && recRef.current.stop(); } catch { /* */ } };
-  const stopVad = () => {
-    const v = vadRef.current;
-    if (v.raf) cancelAnimationFrame(v.raf);
-    void v.ctx?.close().catch(() => {});
-    vadRef.current = {};
-  };
-  useEffect(() => () => { window.clearInterval(timerRef.current); stopVad(); stopSpeaking(); }, []);
+  }, [t, addMsg]);
+
+  useEffect(() => {
+    const on = () => setVisible(!document.hidden);
+    document.addEventListener("visibilitychange", on);
+    return () => document.removeEventListener("visibilitychange", on);
+  }, []);
+  // Mic is on whenever the panel is open (and the app is in front); it never listens with the panel closed.
+  useEffect(() => {
+    if (open && !micMuted && visible) void startLive();
+    return () => stopLive();
+  }, [open, micMuted, visible, startLive, stopLive]);
+  useEffect(() => () => { stopSpeaking(); }, []);
 
   // ---- actions (always behind a tap) ----
   const inviteNearby = useCallback(async (type: string, forCity: string) => {
@@ -293,7 +346,7 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
 
   const runAction = useCallback(async (a: AgentAction) => {
     Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {});
-    const say = (text: string) => { setMsgs((m) => [...m, { id: msgSeq++, role: "assistant", text }]); };
+    const say = (text: string) => { addMsg({ id: msgSeq++, role: "assistant", text }); };
     switch (a.type) {
       case "navigate": setOpen(false); onNavigateTab((a.tab as Tab) ?? "home"); break;
       case "join_group": {
@@ -315,7 +368,7 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
         break;
       }
     }
-  }, [city, navigate, onNavigateTab, onJoinGroup, inviteNearby, speak, voiceOn]);
+  }, [city, navigate, onNavigateTab, onJoinGroup, inviteNearby, speak, voiceOn, addMsg]);
 
   const actionLabel = (a: AgentAction): string => {
     const def = a.activity_type ? getActivityById(String(a.activity_type)) : undefined;
@@ -390,6 +443,7 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
     } else {
       setDrag(null);
       setBubble(null);
+      setMicMuted(false);
       setOpen(true);
       Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {});
     }
@@ -444,29 +498,29 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
       {/* the conversation */}
       {open && (
         <div className="fixed inset-0 z-[80] flex flex-col justify-end" role="dialog" aria-label={AGENT_NAME}>
-          <button className="absolute inset-0 bg-black/35 backdrop-blur-[2px]" aria-label="Close" onClick={() => { setOpen(false); stopSpeaking(); if (recording) stopRecording(); }} />
+          <button className="absolute inset-0 bg-black/35 backdrop-blur-[2px]" aria-label="Close" onClick={() => { setOpen(false); stopSpeaking(); }} />
           <div className="relative mx-auto flex max-h-[82vh] w-full max-w-xl flex-col rounded-t-[28px] bg-white shadow-2xl" style={{ paddingBottom: "max(env(safe-area-inset-bottom), 12px)" }}>
             <div className="flex items-center gap-3 px-5 pt-4">
               <ShakeMascot size={44} mood={mood} />
               <div className="min-w-0 flex-1">
                 <div className="text-base font-bold text-gray-900">{AGENT_NAME}</div>
-                <div className="truncate text-xs text-gray-500">{recording ? t("agent.listening", "Listening… {{s}}s", { s: seconds }) : busy ? t("agent.thinking", "Thinking…") : t("agent.tagline", "Ask me anything about SHAKE")}</div>
+                <div className="truncate text-xs text-gray-500">{hearing ? t("agent.listeningNow", "Listening…") : busy ? t("agent.thinking", "Thinking…") : speaking ? t("agent.talking", "Talking, cut in anytime") : !micMuted ? t("agent.listeningLive", "Listening, just talk") : t("agent.tagline", "Ask me anything about SHAKE")}</div>
               </div>
               <button
                 className="rounded-full p-2 text-gray-500 active:bg-gray-100"
                 aria-label={voiceOn ? "Mute voice" : "Unmute voice"}
                 onClick={() => { const v = !voiceOn; setVoiceOn(v); localStorage.setItem(VOICE_KEY, v ? "1" : "0"); if (!v) stopSpeaking(); }}
               >{voiceOn ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}</button>
-              <button className="rounded-full p-2 text-gray-500 active:bg-gray-100" aria-label="Close" onClick={() => { setOpen(false); stopSpeaking(); if (recording) stopRecording(); }}><X className="h-5 w-5" /></button>
+              <button className="rounded-full p-2 text-gray-500 active:bg-gray-100" aria-label="Close" onClick={() => { setOpen(false); stopSpeaking(); }}><X className="h-5 w-5" /></button>
             </div>
 
             <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto px-5 py-4" style={{ minHeight: 160 }}>
               {msgs.length === 0 && (
                 <div className="space-y-3">
-                  <p className="text-[15px] text-gray-800">{t("agent.hello", "Hey, I'm {{name}}. Tap the mic and ask me what's on, how stuff works, or just tell me a plan.", { name: AGENT_NAME })}</p>
+                  <p className="text-[15px] text-gray-800">{t("agent.hello", "Hey, I'm {{name}}. Just talk, I'm listening. Ask me what's on, how stuff works, or tell me a plan.", { name: AGENT_NAME })}</p>
                   <div className="flex flex-wrap gap-2">
                     {suggestions.map((s) => (
-                      <button key={s} onClick={() => { setMsgs((m) => [...m, { id: msgSeq++, role: "user", text: s }]); ask({ text: s }); }}
+                      <button key={s} onClick={() => { addMsg({ id: msgSeq++, role: "user", text: s }); ask({ text: s }); }}
                         className="rounded-full bg-gray-100 px-3 py-2 text-sm text-gray-800 active:scale-95">{s}</button>
                     ))}
                   </div>
@@ -496,7 +550,7 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
             </div>
 
             <div className="flex items-center gap-2 px-4 pt-1">
-              {recording ? (
+              {hearing ? (
                 // Same bouncing bars the app shows whenever it is listening (plan voice notes).
                 <div className="flex h-12 min-w-0 flex-1 items-center justify-center gap-[3px] rounded-full bg-gray-100 px-4" aria-label={t("agent.listeningShort", "Listening")}>
                   {Array.from({ length: 22 }).map((_, i) => (
@@ -508,7 +562,7 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
                 <input
                   value={input} onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") sendText(); }}
-                  placeholder={t("agent.placeholder", "Type or tap the mic")}
+                  placeholder={micMuted ? t("agent.placeholderMuted", "Type to me") : t("agent.placeholder", "Just talk, or type")}
                   className="h-12 min-w-0 flex-1 rounded-full bg-gray-100 px-4 text-[15px] text-gray-900 outline-none placeholder:text-gray-400"
                   maxLength={500}
                 />
@@ -517,10 +571,10 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
                 <button onClick={sendText} disabled={busy} aria-label="Send" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-black text-white active:scale-95 disabled:opacity-40"><Send className="h-5 w-5" /></button>
               ) : (
                 <button
-                  onClick={recording ? stopRecording : startRecording} disabled={busy}
-                  aria-label={recording ? "Stop" : "Talk"}
-                  className={cn("flex h-12 w-12 shrink-0 items-center justify-center rounded-full active:scale-95 disabled:opacity-40", recording ? "bg-red-500 text-white" : "bg-shake-yellow text-gray-900")}
-                >{recording ? <Square className="h-5 w-5" fill="currentColor" /> : <Mic className="h-5 w-5" />}</button>
+                  onClick={() => setMicMuted((m) => !m)}
+                  aria-label={micMuted ? "Turn the mic on" : "Mute the mic"}
+                  className={cn("flex h-12 w-12 shrink-0 items-center justify-center rounded-full active:scale-95", micMuted ? "bg-gray-200 text-gray-500" : "bg-shake-yellow text-gray-900")}
+                >{micMuted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}</button>
               )}
             </div>
           </div>
