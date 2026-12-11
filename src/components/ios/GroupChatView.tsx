@@ -24,7 +24,7 @@ import { ParticipantsListDialog } from "@/components/ParticipantsListDialog";
 import { useActivityVenue } from "@/contexts/VenueContext";
 import { useTextMessageLimit } from "@/hooks/useTextMessageLimit";
 import { LoadingSpinner } from "../LoadingSpinner";
-import { ACTIVITY_TYPES, getActivityById, getActivityLabel } from "@/data/activityTypes";
+import { ACTIVITY_TYPES, getActivityById, getActivityLabel, hasEventEnded } from "@/data/activityTypes";
 import { useTranslation } from "react-i18next";
 import { getDisplayAvatarUrl } from "@/lib/avatar";
 import { EventChatGiphyPickerModal } from "@/components/eventChat/EventChatGiphyPickerModal";
@@ -777,7 +777,8 @@ export function GroupChatView({
       const d = parseDbDate(eventDate);
       const today = new Date();
       const tomorrow = new Date(today); tomorrow.setDate(today.getDate() + 1);
-      const isToday = d.toDateString() === today.toDateString();
+      // Once the event is over, "Today" would be misleading: show its weekday and date like any past day.
+      const isToday = d.toDateString() === today.toDateString() && !hasEventEnded(activityType, d);
       const isTomorrow = d.toDateString() === tomorrow.toDateString();
       if (isToday) return { headerDay: "Today", headerDateOnly: null };
       if (isTomorrow) return { headerDay: "Tomorrow", headerDateOnly: null };
@@ -798,7 +799,9 @@ export function GroupChatView({
     const today = new Date();
     const tomorrow = new Date(today); tomorrow.setDate(today.getDate() + 1);
     const todayDay = today.getDay();
-    const daysUntil = (targetDay - todayDay + 7) % 7;
+    let daysUntil = (targetDay - todayDay + 7) % 7;
+    // Today is the event's day but it is already over: point at next week's.
+    if (daysUntil === 0 && hasEventEnded(activityType, today)) daysUntil = 7;
     const next = new Date(today);
     next.setDate(today.getDate() + daysUntil);
     const isToday2 = next.toDateString() === today.toDateString();

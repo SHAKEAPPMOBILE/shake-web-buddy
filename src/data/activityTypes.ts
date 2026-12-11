@@ -277,13 +277,8 @@ export const COUNTDOWN_ACTIVITY_TYPES = new Set(["dinner", "brunch"]);
 /** The countdown starts this long before the event (one day). */
 export const COUNTDOWN_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-/**
- * Exact start (device local time) of a SHAKE Dinner or Brunch: the event's day plus its fixed start time
- * (7:00 PM dinner, 11:00 AM brunch). `eventDate` is the plan's scheduled_for, which only encodes the DAY;
- * without it we use the next occurrence. Returns null for any other kind of plan.
- */
-export function getShakeEventStart(activityType: string, eventDate?: string | null): Date | null {
-  if (!COUNTDOWN_ACTIVITY_TYPES.has(activityType)) return null;
+/** Start of an activity on a given day (device local time) from its fixed start time, or null if it has none. */
+function eventStartOnDay(activityType: string, day: Date): Date | null {
   const startTime = ACTIVITY_START_TIMES[activityType];
   if (!startTime) return null;
   const [time, meridiem] = startTime.split(" ");
@@ -291,7 +286,18 @@ export function getShakeEventStart(activityType: string, eventDate?: string | nu
   let hour24 = h;
   if (meridiem === "PM" && h !== 12) hour24 = h + 12;
   if (meridiem === "AM" && h === 12) hour24 = 0;
+  const start = new Date(day);
+  start.setHours(hour24, m, 0, 0);
+  return start;
+}
 
+/**
+ * Exact start (device local time) of a SHAKE Dinner or Brunch: the event's day plus its fixed start time
+ * (7:00 PM dinner, 11:00 AM brunch). `eventDate` is the plan's scheduled_for, which only encodes the DAY;
+ * without it we use the next occurrence. Returns null for any other kind of plan.
+ */
+export function getShakeEventStart(activityType: string, eventDate?: string | null): Date | null {
+  if (!COUNTDOWN_ACTIVITY_TYPES.has(activityType)) return null;
   let day: Date;
   if (eventDate) {
     // "2026-06-20 04:00:00+00" -> valid ISO (Safari rejects the space form)
@@ -300,9 +306,20 @@ export function getShakeEventStart(activityType: string, eventDate?: string | nu
   } else {
     day = getNextOccurrenceDate(activityType);
   }
-  const start = new Date(day);
-  start.setHours(hour24, m, 0, 0);
-  return start;
+  return eventStartOnDay(activityType, day);
+}
+
+/** SHAKE events have a start time but no end time; the plan counts as over this long after it starts. */
+export const EVENT_DURATION_MS = 3 * 60 * 60 * 1000;
+
+/**
+ * True once an activity with a fixed start time (dinner, drinks, brunch) that is held on `day` is over.
+ * Activities without a start time (lunch, hikes, custom plans) never count as over, so callers keep their
+ * old behaviour for them.
+ */
+export function hasEventEnded(activityType: string, day: Date, now: number = Date.now()): boolean {
+  const start = eventStartOnDay(activityType, day);
+  return start !== null && now > start.getTime() + EVENT_DURATION_MS;
 }
 
 /** Days / hours / minutes / seconds left until `start`, or null if it is not inside the countdown window. */
