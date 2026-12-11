@@ -1,4 +1,5 @@
 import { Capacitor } from "@capacitor/core";
+import { App as CapApp } from "@capacitor/app";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -10,6 +11,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
 import { getActivityById } from "@/data/activityTypes";
 import { ShakeMascot, type MascotMood } from "./ShakeMascot";
+import { openAppStore } from "@/lib/appStoreLinks";
 
 export const AGENT_NAME = "ONE";
 
@@ -47,6 +49,17 @@ const SIZE = 62;
 const MAX_UTTERANCE_MS = 20000;
 const VAD_SILENCE_MS = 1100; // quiet this long after speaking = done talking
 const PREROLL_MS = 1500; // how much quiet we keep before a voice starts (so the first word is never clipped)
+
+const UPDATE_NUDGE_KEY = "shake_update_nudge_v1";
+// true when `latest` is a newer version than `installed` (same dotted comparison the forced-update gate uses)
+const isNewer = (installed: string, latest: string) => {
+  const parse = (v: string) => v.replace(/[^0-9.]/g, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const a = parse(installed), b = parse(latest);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if ((b[i] ?? 0) !== (a[i] ?? 0)) return (b[i] ?? 0) > (a[i] ?? 0);
+  }
+  return false;
+};
 
 const blobToBase64 = (blob: Blob): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -438,6 +451,34 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
       } catch { onOfferHandledRef.current?.(); }
     })();
   }, [offer, user, inviteNearby, t]);
+
+  // ---- proactive nudge when a newer version of the app is out ----
+  // The newest released version lives in app_config (latest_app_version_ios / _android), so it can be turned on the day the
+  // store release goes live, with no app update. Nudged at most once a day per version; "Not now" waits for the next day.
+  const updateChecked = useRef(false);
+  useEffect(() => {
+    if (!user || !Capacitor.isNativePlatform() || updateChecked.current) return;
+    const timer = window.setTimeout(async () => {
+      updateChecked.current = true;
+      try {
+        const key = Capacitor.getPlatform() === "android" ? "latest_app_version_android" : "latest_app_version_ios";
+        const [{ data }, info] = await Promise.all([supabase.from("app_config").select("value").eq("key", key).maybeSingle(), CapApp.getInfo()]);
+        const latest = data?.value as string | undefined;
+        if (!latest || !isNewer(info.version, latest)) return;
+        const seen = JSON.parse(localStorage.getItem(UPDATE_NUDGE_KEY) || "null") as { v: string; at: number } | null;
+        if (seen && seen.v === latest && Date.now() - seen.at < 24 * 3600 * 1000) return;
+        localStorage.setItem(UPDATE_NUDGE_KEY, JSON.stringify({ v: latest, at: Date.now() }));
+        setBubble({
+          text: t("agent.updateNudge", "There's a new version of SHAKE with fresh stuff. Want to update now?"),
+          yesLabel: t("agent.updateYes", "Update"),
+          noLabel: t("agent.noThanks", "Not now"),
+          yes: () => { setBubble(null); void openAppStore(); },
+          no: () => setBubble(null),
+        });
+      } catch { /* a failed check just means no nudge */ }
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [user, t]);
 
   // ---- drag / tap ----
   const onPointerDown = (e: React.PointerEvent) => {
