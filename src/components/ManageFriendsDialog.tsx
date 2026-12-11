@@ -61,8 +61,8 @@ export function ManageFriendsDialog({ open, onOpenChange, inline = false, friend
     setBlockingId(friendshipId);
     try {
       await supabase.from("user_blocks").upsert(
-        { blocker_id: user.id, blocked_id: friendUserId },
-        { onConflict: "blocker_id,blocked_id" }
+        { blocker_id: user.id, blocked_id: friendUserId, source: "friends" },
+        { onConflict: "blocker_id,blocked_id", ignoreDuplicates: true }
       );
       await supabase.from("friendships").delete().eq("id", friendshipId);
       toast.success(t("shakers.blocked", "Blocked"));

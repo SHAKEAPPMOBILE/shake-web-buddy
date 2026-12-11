@@ -5,6 +5,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { getDisplayAvatarUrl } from "@/lib/avatar";
 import { Ban, Loader2, Search, Undo2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
@@ -14,9 +16,11 @@ interface BlockRow {
   blocked_id: string;
   blocked_name: string | null;
   blocked_email: string | null;
+  blocked_avatar: string | null;
   blocker_id: string;
   blocker_name: string | null;
   blocker_email: string | null;
+  source: string;
   reason: string | null;
   description: string | null;
   times_blocked: number;
@@ -32,7 +36,16 @@ const REASON_LABEL: Record<string, string> = {
   other: "Other",
 };
 
-const BASE = "https://mpgrjzubegorcijgfjri.supabase.co/functions/v1/seed-test-users";
+/** The path a block came from. Every block has one, so the admin can always say how it happened. */
+const SOURCE_LABEL: Record<string, string> = {
+  profile: "Blocked from their profile",
+  report: "Blocked while reporting them",
+  chat: "Blocked from a private chat",
+  friends: "Blocked from the friends list",
+  legacy_app: "Older app version, path not recorded",
+};
+
+const BASE = "https://mpgrjzubegorcijgfjri.supabase.co/functions/v1/admin-blocks";
 
 /** Admin: who is blocked, by whom, why (the reason in the blocker's report, if they filed one), and a button to unblock. */
 export function BlockedUsersTab({ adminPassword }: { adminPassword: string }) {
@@ -63,7 +76,7 @@ export function BlockedUsersTab({ adminPassword }: { adminPassword: string }) {
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return rows;
-    return rows.filter((r) => [r.blocked_name, r.blocked_email, r.blocker_name, r.blocker_email, r.reason, r.description].some((v) => (v ?? "").toLowerCase().includes(q)));
+    return rows.filter((r) => [r.blocked_name, r.blocked_email, r.blocker_name, r.blocker_email, r.reason, r.description, SOURCE_LABEL[r.source] ?? r.source].some((v) => (v ?? "").toLowerCase().includes(q)));
   }, [rows, query]);
 
   const unblock = async () => {
@@ -87,10 +100,16 @@ export function BlockedUsersTab({ adminPassword }: { adminPassword: string }) {
     }
   };
 
-  const person = (name: string | null, email: string | null) => (
-    <div className="min-w-0">
-      <div className="font-medium truncate">{name || "Unnamed"}</div>
-      {email && <div className="text-xs text-muted-foreground truncate">{email}</div>}
+  const person = (name: string | null, email: string | null, avatar?: string | null, size = "h-10 w-10") => (
+    <div className="flex min-w-0 items-center gap-3">
+      <Avatar className={`${size} shrink-0`}>
+        <AvatarImage src={getDisplayAvatarUrl(avatar) ?? avatar ?? undefined} alt={name ?? "Profile picture"} className="object-cover" />
+        <AvatarFallback>{(name || "?").charAt(0).toUpperCase()}</AvatarFallback>
+      </Avatar>
+      <div className="min-w-0">
+        <div className="font-medium truncate">{name || "Unnamed"}</div>
+        {email && <div className="text-xs text-muted-foreground truncate">{email}</div>}
+      </div>
     </div>
   );
 
@@ -99,7 +118,7 @@ export function BlockedUsersTab({ adminPassword }: { adminPassword: string }) {
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><Ban className="h-5 w-5" /> Blocked users</CardTitle>
         <CardDescription>
-          Every block between two people, and why. The reason is what the blocker said when they reported the person; a block with no report shows no reason.
+          Every block between two people, with the blocked person's picture. The reason is what the blocker said when they reported the person. Every block also shows the path it came from (profile, chat, friends list or a report), so none is unexplained.
           Unblocking removes that one block, so the blocker sees that person again.
         </CardDescription>
       </CardHeader>
@@ -133,7 +152,7 @@ export function BlockedUsersTab({ adminPassword }: { adminPassword: string }) {
                 {shown.map((r) => (
                   <TableRow key={r.id}>
                     <TableCell className="max-w-[220px]">
-                      {person(r.blocked_name, r.blocked_email)}
+                      {person(r.blocked_name, r.blocked_email, r.blocked_avatar, "h-12 w-12")}
                       <div className="mt-1 flex flex-wrap gap-1">
                         <Badge variant={r.times_blocked >= 3 ? "destructive" : "outline"}>blocked by {r.times_blocked}</Badge>
                         <Badge variant={r.times_reported >= 2 ? "destructive" : "outline"}>reported {r.times_reported}×</Badge>
@@ -147,8 +166,9 @@ export function BlockedUsersTab({ adminPassword }: { adminPassword: string }) {
                           {r.description && <p className="mt-1 text-xs text-muted-foreground whitespace-pre-wrap break-words">{r.description}</p>}
                         </>
                       ) : (
-                        <span className="text-xs text-muted-foreground">Blocked without a report, no reason given</span>
+                        <span className="text-xs text-muted-foreground">No report filed</span>
                       )}
+                      <div className="mt-1 text-xs font-medium">{SOURCE_LABEL[r.source] ?? r.source}</div>
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-sm">{new Date(r.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</TableCell>
                     <TableCell className="text-right">

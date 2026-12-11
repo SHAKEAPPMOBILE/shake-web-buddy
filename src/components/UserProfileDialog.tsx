@@ -527,7 +527,7 @@ export function UserProfileDialog({
         reportedUserName={userName}
         onReportSubmitted={async () => {
           try {
-            await blockUser(userId);
+            await blockUser(userId, "report");
             onOpenChange(false);
           } catch (_) {}
         }}

@@ -495,8 +495,8 @@ export function PrivateChatDialog({
     if (!user) return;
     setShowMenu(false);
     await supabase.from("user_blocks").upsert(
-      { blocker_id: user.id, blocked_id: otherUserId },
-      { onConflict: "blocker_id,blocked_id" }
+      { blocker_id: user.id, blocked_id: otherUserId, source: "chat" },
+      { onConflict: "blocker_id,blocked_id", ignoreDuplicates: true }
     );
     await supabase.from("private_conversation_hidden").upsert(
       { user_id: user.id, other_user_id: otherUserId },
