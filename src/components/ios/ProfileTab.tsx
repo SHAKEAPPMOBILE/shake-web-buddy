@@ -131,6 +131,7 @@ export function ProfileTab({ onSignOut, initialOpenSubscription, onSubscriptionO
     });
   };
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const COLLAPSE_GRACE_PX = 320;
   // If the user scrolls the page itself (not by opening another section) far
   // enough that the open section's own row has scrolled almost out of view,
   // collapse it — otherwise its expanded content trails off invisibly above
@@ -153,13 +154,10 @@ export function ProfileTab({ onSignOut, initialOpenSubscription, onSubscriptionO
       // alike without five near-duplicate copies of it.
       const content = button.nextElementSibling as HTMLElement | null;
       const blockBottom = content ? content.getBoundingClientRect().bottom : buttonRect.bottom;
-      const totalHeight = blockBottom - buttonRect.top;
-      const hiddenAmount = containerTop - buttonRect.top;
-      // Collapse once roughly HALF the expanded block (header + its list)
-      // has scrolled above the fold — not the instant the header row alone
-      // clears it, which used to close the section almost as soon as you
-      // started scrolling its own (much taller) content.
-      if (totalHeight > 0 && hiddenAmount > totalHeight / 2) {
+      // Collapse only once the WHOLE expanded block (header + its list) has scrolled above the fold, plus a
+      // generous margin. It used to close when half of it had left the screen, which felt like the list vanished
+      // the moment you reached its end.
+      if (blockBottom < containerTop - COLLAPSE_GRACE_PX) {
         setExpandedSection(null);
       }
     };

@@ -56,6 +56,13 @@ const blobToBase64 = (blob: Blob): Promise<string> =>
     r.readAsDataURL(blob);
   });
 
+// "Friday 2026-12-11 19:40" on the person's own clock, so ONE can turn "tomorrow at 8" into a real date.
+const localNowString = () => {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.toLocaleDateString("en-US", { weekday: "long" })} ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
 let msgSeq = 1;
 
 export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onNavigateTab, onJoinGroup }: ShakeAgentProps) {
@@ -184,7 +191,7 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
         body: {
           want_audio: voiceOn && !!payload.audio,
           text: payload.text, audio_base64: payload.audio?.base64, mime_type: payload.audio?.mime, history, pending_join: pendingJoinRef.current,
-          context: { city: city ?? "", tab, lang: i18n.language, name: (user?.user_metadata?.name ?? user?.user_metadata?.full_name ?? "").toString().split(" ")[0] },
+          context: { city: city ?? "", tab, lang: i18n.language, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, now: localNowString(), name: (user?.user_metadata?.name ?? user?.user_metadata?.full_name ?? "").toString().split(" ")[0] },
         },
       });
       if (error) throw error;

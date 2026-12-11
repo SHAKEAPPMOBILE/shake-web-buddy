@@ -2080,7 +2080,8 @@ export default function ProposePlanPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playbackReady, recordedBlob]);
 
-  const renderCameraCapture = () => {
+  // fill: on the camera step the box grows to the bottom of the page; inline (the plan preview) it keeps its 3:4 shape.
+  const renderCameraCapture = (fill = false) => {
     const circumference = 2 * Math.PI * 28;
 
     // ── Already captured — review state ─────────────────────────────────────
@@ -2193,7 +2194,7 @@ export default function ProposePlanPage() {
     }
 
     return (
-      <div className="space-y-4">
+      <div className={fill ? "flex flex-1 flex-col gap-4" : "space-y-4"}>
         <input
           ref={uploadInputRef}
           type="file"
@@ -2206,8 +2207,8 @@ export default function ProposePlanPage() {
         {/* Camera / playback box — portrait ~3:4 */}
         <div
           ref={cameraBoxRef}
-          className="relative w-full rounded-2xl overflow-hidden bg-black"
-          style={{ aspectRatio: "3/4", maxHeight: "68vh" }}
+          className={cn("relative w-full rounded-2xl overflow-hidden bg-black", fill && "min-h-[300px] flex-1")}
+          style={fill ? undefined : { aspectRatio: "3/4", maxHeight: "68vh" }}
         >
           {/* Ask before requesting camera/mic access at all — nothing has
               touched getUserMedia yet at this point. */}
@@ -3540,11 +3541,11 @@ export default function ProposePlanPage() {
           )}
 
           {/* Scrollable chat history + inline current question */}
-          <div ref={scrollAreaRef} className="flex-1 overflow-y-auto" style={lightTextOverMedia}>
+          <div ref={scrollAreaRef} className={cn("flex-1 overflow-y-auto", currentStepName === "video" && "flex flex-col")} style={lightTextOverMedia}>
             {/* spacer: 8vh on step 0 for centering; video step skips it (camera fills the space) */}
             <div className={currentStep === 0 && currentStepName !== "video" ? "min-h-[8vh]" : "min-h-1"} />
             <div
-              className="w-full max-w-sm mx-auto px-6 pt-4"
+              className={cn("w-full max-w-sm mx-auto px-6 pt-4", currentStepName === "video" && "flex flex-1 flex-col")}
               style={{
                 paddingBottom: currentStepName === "video"
                   ? "calc(env(safe-area-inset-bottom, 0px) + 16px)"
@@ -3670,8 +3671,8 @@ export default function ProposePlanPage() {
 
               {/* Camera recorder — only step that needs inline scroll space */}
               {currentStepName === "video" && (
-                <div className="animate-in fade-in slide-in-from-bottom-2 duration-300">
-                  {renderCameraCapture()}
+                <div className="flex flex-1 flex-col animate-in fade-in slide-in-from-bottom-2 duration-300">
+                  {renderCameraCapture(true)}
                 </div>
               )}
 
