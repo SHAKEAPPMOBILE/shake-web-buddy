@@ -2,7 +2,8 @@ import { Capacitor } from "@capacitor/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Haptics, ImpactStyle } from "@capacitor/haptics";
+import { Haptics, ImpactStyle, NotificationType } from "@capacitor/haptics";
+import confetti from "canvas-confetti";
 import { Mic, MicOff, Send, Volume2, VolumeX, X, Loader2, CalendarDays, MapPin } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -98,6 +99,9 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
   const [voiceOn, setVoiceOn] = useState(() => localStorage.getItem(VOICE_KEY) !== "0");
   const [gaze, setGaze] = useState<{ x: number; y: number } | undefined>();
   const speakingRef = useRef(false);
+  // What ONE asked the person about on the last turn ("want me to put you down for this?"). The server only joins them for a yes to this.
+  const pendingJoinRef = useRef<unknown>(null);
+  const runActionRef = useRef<(a: AgentAction) => void | Promise<void>>();
   const msgsRef = useRef<Msg[]>([]);
   const inflightRef = useRef(false);
   const supersededRef = useRef(false);
@@ -179,7 +183,7 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
       const { data, error } = await supabase.functions.invoke("shake-agent", {
         body: {
           want_audio: voiceOn && !!payload.audio,
-          text: payload.text, audio_base64: payload.audio?.base64, mime_type: payload.audio?.mime, history,
+          text: payload.text, audio_base64: payload.audio?.base64, mime_type: payload.audio?.mime, history, pending_join: pendingJoinRef.current,
           context: { city: city ?? "", tab, lang: i18n.language, name: (user?.user_metadata?.name ?? user?.user_metadata?.full_name ?? "").toString().split(" ")[0] },
         },
       });
@@ -187,12 +191,24 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
       if (data?.error) throw new Error(data.error);
       const heard: string = payload.audio ? (data?.transcript ?? "") : (payload.text ?? "");
       if (payload.audio && heard) addMsg({ id: msgSeq++, role: "user", text: heard });
-      const dropped = supersededRef.current || queueRef.current.length > 0;
+      // A join that already happened is always shown, even if they spoke again meanwhile.
+      const dropped = !data?.joined && (supersededRef.current || queueRef.current.length > 0);
+      if (data?.joined) pendingJoinRef.current = null;
+      else if (!dropped) pendingJoinRef.current = data?.pending_join ?? null;
+      const all: AgentAction[] = data?.actions ?? [];
+      // Things they already said yes to out loud run straight away; the rest wait behind a tap.
+      const auto = all.filter((a) => a.auto);
+      const taps = all.filter((a) => !a.auto);
       // Nothing intelligible (a cough, a noise) is ignored quietly: the mic is always on now, so no "didn't catch that" spam.
       if (!dropped && data?.reply && (!payload.audio || heard)) {
-        addMsg({ id: msgSeq++, role: "assistant", text: data.reply, actions: data.actions ?? [], cards: data.cards ?? [] });
+        addMsg({ id: msgSeq++, role: "assistant", text: data.reply, actions: taps, cards: data.cards ?? [] });
         if (payload.audio && voiceOn) { if (data.audio_base64) playAudio(data.audio_base64); else speak(data.reply); }
       }
+      if (data?.joined) {
+        Haptics.notification({ type: NotificationType.Success }).catch(() => {});
+        confetti({ particleCount: 90, spread: 70, origin: { y: 0.7 }, zIndex: 200, colors: ["#3b82f6", "#A78BFA", "#C4B5FD", "#FFD700", "#FF69B4"] });
+      }
+      for (const a of auto) void runActionRef.current?.(a);
     } catch (e) {
       console.error("[agent]", e);
       addMsg({ id: msgSeq++, role: "assistant", text: t("agent.error", "Oops, glitch on my side. Try again?") });
@@ -370,6 +386,8 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
     }
   }, [city, navigate, onNavigateTab, onJoinGroup, inviteNearby, speak, voiceOn, addMsg]);
 
+  runActionRef.current = runAction;
+
   const actionLabel = (a: AgentAction): string => {
     const def = a.activity_type ? getActivityById(String(a.activity_type)) : undefined;
     switch (a.type) {
@@ -444,6 +462,7 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
       setDrag(null);
       setBubble(null);
       setMicMuted(false);
+      pendingJoinRef.current = null;
       setOpen(true);
       Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {});
     }
