@@ -1250,5 +1250,12 @@
     "trialEnds": "Je gratis maand eindigt op {{date}}, daarna {{price}} per maand.",
     "renews": "Wordt verlengd op {{date}} voor {{price}} per maand.",
     "endsOn": "Je abonnement eindigt op {{date}}."
+  },
+  "eventCountdown": {
+    "meetIn": "We ontmoeten elkaar over",
+    "days": "dagen",
+    "hours": "uur",
+    "min": "min",
+    "sec": "sec"
   }
 }

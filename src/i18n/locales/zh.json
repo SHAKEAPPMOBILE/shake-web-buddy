@@ -1250,5 +1250,12 @@
     "trialEnds": "免费月将于 {{date}} 结束，之后每月 {{price}}。",
     "renews": "将于 {{date}} 以每月 {{price}} 续订。",
     "endsOn": "订阅将于 {{date}} 结束。"
+  },
+  "eventCountdown": {
+    "meetIn": "距离见面还有",
+    "days": "天",
+    "hours": "小时",
+    "min": "分钟",
+    "sec": "秒"
   }
 }

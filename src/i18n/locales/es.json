@@ -1267,5 +1267,12 @@
     "trialEnds": "Tu mes gratis termina el {{date}}; después, {{price}} al mes.",
     "renews": "Se renueva el {{date}} a {{price}} al mes.",
     "endsOn": "Tu suscripción termina el {{date}}."
+  },
+  "eventCountdown": {
+    "meetIn": "Nos vemos en",
+    "days": "días",
+    "hours": "horas",
+    "min": "min",
+    "sec": "seg"
   }
 }

@@ -1265,5 +1265,12 @@
     "trialEnds": "Your free month ends {{date}}, then {{price}} a month.",
     "renews": "Renews {{date}} at {{price}} a month.",
     "endsOn": "Your subscription ends {{date}}."
+  },
+  "eventCountdown": {
+    "meetIn": "We meet in",
+    "days": "days",
+    "hours": "hours",
+    "min": "min",
+    "sec": "sec"
   }
 }

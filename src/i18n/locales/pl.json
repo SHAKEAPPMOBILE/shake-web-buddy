@@ -1250,5 +1250,12 @@
     "trialEnds": "Darmowy miesiąc kończy się {{date}}, potem {{price}} miesięcznie.",
     "renews": "Odnowienie {{date}} za {{price}} miesięcznie.",
     "endsOn": "Subskrypcja kończy się {{date}}."
+  },
+  "eventCountdown": {
+    "meetIn": "Spotykamy się za",
+    "days": "dni",
+    "hours": "godz.",
+    "min": "min",
+    "sec": "sek."
   }
 }

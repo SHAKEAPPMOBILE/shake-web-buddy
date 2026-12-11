@@ -1250,5 +1250,12 @@
     "trialEnds": "Votre mois offert se termine le {{date}}, puis {{price}} par mois.",
     "renews": "Renouvellement le {{date}} à {{price}} par mois.",
     "endsOn": "Votre abonnement se termine le {{date}}."
+  },
+  "eventCountdown": {
+    "meetIn": "On se retrouve dans",
+    "days": "jours",
+    "hours": "heures",
+    "min": "min",
+    "sec": "sec"
   }
 }

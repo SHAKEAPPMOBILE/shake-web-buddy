@@ -9,6 +9,7 @@ import { aggregateReactionsByMessage, sortedReactionEntries } from "@/lib/eventC
 import { MinimalBackButton } from "@/components/MinimalBackButton";
 import { format } from "date-fns";
 import { parseDbDate } from "@/lib/date-utils";
+import { EventCountdown } from "@/components/ios/EventCountdown";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useUserProfiles } from "@/hooks/useUserProfiles";
@@ -1021,6 +1022,9 @@ export function GroupChatView({
         >
           <div className="w-10 h-1 rounded-full bg-gray-300" />
         </div>
+
+        {/* Countdown to SHAKE's own Dinner/Brunch, only inside the last 24 hours. */}
+        <EventCountdown activityType={activityType} eventDate={eventDate} />
 
         {/* ── CHAT MESSAGES — floats and bounces until tapped, which pins it
              in place and reveals who sent it + when. Scroll up for the rest

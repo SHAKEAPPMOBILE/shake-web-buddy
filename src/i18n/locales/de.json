@@ -1250,5 +1250,12 @@
     "trialEnds": "Dein Gratismonat endet am {{date}}, danach {{price}} pro Monat.",
     "renews": "Verlängert sich am {{date}} für {{price}} pro Monat.",
     "endsOn": "Dein Abo endet am {{date}}."
+  },
+  "eventCountdown": {
+    "meetIn": "Wir treffen uns in",
+    "days": "Tage",
+    "hours": "Std.",
+    "min": "Min.",
+    "sec": "Sek."
   }
 }

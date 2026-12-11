@@ -269,3 +269,51 @@ export function getOrderedActivities(): ActivityType[] {
     return distA - distB;
   });
 }
+
+// ─── Countdown to SHAKE's own Dinner and Brunch ──────────────────────────────
+/** Only the weekly SHAKE Dinner and Brunch get a countdown. */
+export const COUNTDOWN_ACTIVITY_TYPES = new Set(["dinner", "brunch"]);
+
+/** The countdown starts this long before the event (one day). */
+export const COUNTDOWN_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Exact start (device local time) of a SHAKE Dinner or Brunch: the event's day plus its fixed start time
+ * (7:00 PM dinner, 11:00 AM brunch). `eventDate` is the plan's scheduled_for, which only encodes the DAY;
+ * without it we use the next occurrence. Returns null for any other kind of plan.
+ */
+export function getShakeEventStart(activityType: string, eventDate?: string | null): Date | null {
+  if (!COUNTDOWN_ACTIVITY_TYPES.has(activityType)) return null;
+  const startTime = ACTIVITY_START_TIMES[activityType];
+  if (!startTime) return null;
+  const [time, meridiem] = startTime.split(" ");
+  const [h, m] = time.split(":").map(Number);
+  let hour24 = h;
+  if (meridiem === "PM" && h !== 12) hour24 = h + 12;
+  if (meridiem === "AM" && h === 12) hour24 = 0;
+
+  let day: Date;
+  if (eventDate) {
+    // "2026-06-20 04:00:00+00" -> valid ISO (Safari rejects the space form)
+    day = new Date(eventDate.replace(" ", "T").replace(/\+00(:00)?$/, "Z"));
+    if (Number.isNaN(day.getTime())) return null;
+  } else {
+    day = getNextOccurrenceDate(activityType);
+  }
+  const start = new Date(day);
+  start.setHours(hour24, m, 0, 0);
+  return start;
+}
+
+/** Days / hours / minutes / seconds left until `start`, or null if it is not inside the countdown window. */
+export function getCountdownParts(start: Date, now: number = Date.now()) {
+  const ms = start.getTime() - now;
+  if (!(ms > 0) || ms > COUNTDOWN_WINDOW_MS) return null;
+  const total = Math.floor(ms / 1000);
+  return {
+    days: Math.floor(total / 86400),
+    hours: Math.floor((total % 86400) / 3600),
+    minutes: Math.floor((total % 3600) / 60),
+    seconds: total % 60,
+  };
+}

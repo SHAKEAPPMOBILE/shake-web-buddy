@@ -1250,5 +1250,12 @@
     "trialEnds": "無料期間は{{date}}に終了し、その後は月額{{price}}です。",
     "renews": "{{date}}に月額{{price}}で更新されます。",
     "endsOn": "サブスクリプションは{{date}}に終了します。"
+  },
+  "eventCountdown": {
+    "meetIn": "集合まで",
+    "days": "日",
+    "hours": "時間",
+    "min": "分",
+    "sec": "秒"
   }
 }
