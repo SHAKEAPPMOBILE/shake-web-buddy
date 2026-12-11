@@ -24,7 +24,7 @@ import { ParticipantsListDialog } from "@/components/ParticipantsListDialog";
 import { useActivityVenue } from "@/contexts/VenueContext";
 import { useTextMessageLimit } from "@/hooks/useTextMessageLimit";
 import { LoadingSpinner } from "../LoadingSpinner";
-import { getActivityById, getActivityLabel } from "@/data/activityTypes";
+import { ACTIVITY_TYPES, getActivityById, getActivityLabel } from "@/data/activityTypes";
 import { useTranslation } from "react-i18next";
 import { getDisplayAvatarUrl } from "@/lib/avatar";
 import { EventChatGiphyPickerModal } from "@/components/eventChat/EventChatGiphyPickerModal";
@@ -786,7 +786,13 @@ export function GroupChatView({
         headerDateOnly: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
       };
     }
-    const defaultDay: Record<string, number> = { lunch: 6, dinner: 6, drinks: 5, brunch: 0, hike: 0 };
+    // Weekdays come from the app's own schedule (Dinner Thu, Drinks Fri, Brunch Sat), the same source the
+    // countdown uses; lunch and hike have no scheduled weekday there, so they keep their old fallback.
+    const defaultDay: Record<string, number> = {
+      lunch: 6,
+      hike: 0,
+      ...Object.fromEntries(ACTIVITY_TYPES.filter((a) => a.defaultDay !== undefined).map((a) => [a.id, a.defaultDay as number])),
+    };
     const targetDay = defaultDay[activityType];
     if (targetDay === undefined) return { headerDay: city, headerDateOnly: null };
     const today = new Date();
