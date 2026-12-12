@@ -220,6 +220,7 @@ export function IOSAppLayout() {
       pendingNewPlanId?: string;
       pendingNewPlanCity?: string;
       discoverSearch?: boolean;
+      agentJoin?: { id: string; label: string; emoji: string; city?: string };
     } | null;
     if (!state) return;
 
@@ -261,6 +262,13 @@ export function IOSAppLayout() {
     }
     if (state.openEvents) {
       setShowEvents(true);
+      shouldClear = true;
+    }
+    if (state.agentJoin) {
+      // ONE was talking to the person on a full-page screen and they said yes to joining: do it here, on Home.
+      setActiveTab("home");
+      const { city: joinCity, ...joinActivity } = state.agentJoin;
+      void handleHomeActivitySelect(joinActivity, joinCity);
       shouldClear = true;
     }
     if (shouldClear) {
@@ -884,8 +892,9 @@ export function IOSAppLayout() {
       {user && (
         <ShakeAgent
           activeTab={activeTab}
+          page={isInFullPageChat ? "plan-chat" : undefined}
           city={selectedCity}
-          hidden={isInFullPageChat || showJoinedConfirmation || showActivityDialog}
+          hidden={showJoinedConfirmation || showActivityDialog}
           offer={agentOffer}
           onOfferHandled={() => setAgentOffer(null)}
           onNavigateTab={(tab) => handleTabChange(tab)}

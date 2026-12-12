@@ -24,8 +24,13 @@ interface Msg { id: number; role: "user" | "assistant"; text: string; actions?: 
 
 export interface AgentOffer { type: string; city: string; nonce: number }
 
+/** Every screen he can sit on. The four tabs plus the full-page screens that are not tabs. */
+export type AgentPage = "home" | "plans" | "chat" | "profile" | "plan-chat" | "propose-plan" | "edit-profile" | "event-chat";
+
 interface ShakeAgentProps {
   activeTab: string;
+  /** A screen that is not one of the four tabs (a full-page chat, the plan composer...). Wins over activeTab. */
+  page?: AgentPage;
   city: string | null;
   /** Hide him while a full-screen view (a chat, the plan feed) needs the whole screen. */
   hidden?: boolean;
@@ -38,7 +43,53 @@ interface ShakeAgentProps {
 
 // He perches at the top centre of every screen (below the notch) and follows you from page to page. Full size on Home, a
 // little smaller elsewhere so he fits the page headers. If the person drags him somewhere, he stays there on every page.
-const TAB_SIZE: Record<Tab, number> = { home: 62, plans: 46, chat: 46, profile: 46 };
+const PAGE_SIZE: Record<AgentPage, number> = { home: 62, plans: 46, chat: 46, profile: 46, "plan-chat": 38, "propose-plan": 38, "edit-profile": 40, "event-chat": 38 };
+
+/** What he says when opened on each screen, and three things worth asking there. The default text is English; other languages fall back to it. */
+function pageGuide(page: AgentPage, t: (k: string, d: string) => string): { hello: string; chips: string[] } {
+  switch (page) {
+    case "plans":
+      return {
+        hello: t("agent.plansHello", "Hey, I'm {{name}}. This is Plans: swipe up through what people in your city are doing, switch to other cities or your friends' plans, and tap one to see who's going, chat and join. Tap the + to make your own. Want me to find something?"),
+        chips: [t("agent.pc.plans1", "What's on this weekend?"), t("agent.pc.plans2", "How do I make a plan?"), t("agent.pc.plans3", "Show me plans with my friends")],
+      };
+    case "chat":
+      return {
+        hello: t("agent.chatHello", "Hey, I'm {{name}}. This is Chat: one group chat for every Dinner, Brunch or plan you joined, plus your private chats. Open one to talk before you meet. The ones with new messages go to the top."),
+        chips: [t("agent.pc.chat1", "How do group chats work?"), t("agent.pc.chat2", "How do I start a private chat?"), t("agent.pc.chat3", "How do I block someone?")],
+      };
+    case "profile":
+      return {
+        hello: t("agent.profileHello", "Hey, I'm {{name}}. This is your profile: your photo, interests, points, friends and settings. Add friends from your contacts, earn points, or change your language here."),
+        chips: [t("agent.pc.profile1", "How do points work?"), t("agent.pc.profile2", "How do I add friends?"), t("agent.pc.profile3", "How do I change my language?")],
+      };
+    case "plan-chat":
+      return {
+        hello: t("agent.planChatHello", "Hey, I'm {{name}}. This is the group chat. Say hi, ask where to meet, and see who's coming. At the venue, check in to earn points. Want me to help with anything?"),
+        chips: [t("agent.pc.pchat1", "Who's going?"), t("agent.pc.pchat2", "How do I check in?"), t("agent.pc.pchat3", "How do I invite a friend?")],
+      };
+    case "propose-plan":
+      return {
+        hello: t("agent.proposeHello", "Hey, I'm {{name}}. You're making a plan. Record a short video or add photos, pick the activity, place and time, and post it. You can also just tell me the plan out loud and I'll set it up."),
+        chips: [t("agent.pc.prop1", "Can I charge for my plan?"), t("agent.pc.prop2", "Can I add several photos?"), t("agent.pc.prop3", "Make a dinner plan tomorrow at 8")],
+      };
+    case "edit-profile":
+      return {
+        hello: t("agent.editProfileHello", "Hey, I'm {{name}}. You're editing your profile. A photo, your interests and a few details help people say yes to you, and you get points for completing it."),
+        chips: [t("agent.pc.edit1", "What do I get for completing my profile?"), t("agent.pc.edit2", "Who can see my profile?"), t("agent.pc.edit3", "How do I change my photo?")],
+      };
+    case "event-chat":
+      return {
+        hello: t("agent.eventChatHello", "Hey, I'm {{name}}. This is the chat for an event you joined. Meet the others before you go, and check the details and your ticket if it needs one."),
+        chips: [t("agent.pc.ev1", "How do I get my ticket?"), t("agent.pc.ev2", "How do I check in?"), t("agent.pc.ev3", "How do I invite a friend?")],
+      };
+    default:
+      return {
+        hello: t("agent.hello", "Hey, I'm {{name}}. Tap the mic and just talk. Ask me what's on, how stuff works, or tell me a plan."),
+        chips: [t("agent.s1", "What's on this weekend?"), t("agent.s2", "How do points work?"), t("agent.s3", "I want to meet people tonight")],
+      };
+  }
+}
 const TOP_GAP = 10; // px under the safe area
 const DEFAULT_Y_GUESS = 64; // only for deciding which side the speech bubble opens on
 const SPOT_KEY = "shake_agent_spot_v2"; // v2: v1 stored bottom-corner spots, which no longer apply
@@ -75,14 +126,15 @@ const localNowString = () => {
 
 let msgSeq = 1;
 
-export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onNavigateTab, onJoinGroup }: ShakeAgentProps) {
+export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onOfferHandled, onNavigateTab, onJoinGroup }: ShakeAgentProps) {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const navigate = useNavigate();
   const tab: Tab = (["home", "plans", "chat", "profile"].includes(activeTab) ? activeTab : "home") as Tab;
 
   // ---- position: top centre by default, or wherever the user dragged him (then he stays there on every page) ----
-  const size = TAB_SIZE[tab];
+  const page: AgentPage = pageProp ?? tab;
+  const size = PAGE_SIZE[page];
   const [pinned, setPinned] = useState<{ x: number; y: number } | null>(() => {
     try { return JSON.parse(localStorage.getItem(SPOT_KEY) || "null"); } catch { return null; }
   });
@@ -200,7 +252,7 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
         body: {
           want_audio: voiceOn && !!payload.audio,
           text: payload.text, audio_base64: payload.audio?.base64, mime_type: payload.audio?.mime, history, pending_join: pendingJoinRef.current,
-          context: { city: city ?? "", tab, lang: i18n.language, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, now: localNowString(), name: (user?.user_metadata?.name ?? user?.user_metadata?.full_name ?? "").toString().split(" ")[0] },
+          context: { city: city ?? "", tab: page, lang: i18n.language, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, now: localNowString(), name: (user?.user_metadata?.name ?? user?.user_metadata?.full_name ?? "").toString().split(" ")[0] },
         },
       });
       if (error) throw error;
@@ -233,7 +285,7 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
       const next = queueRef.current.shift();
       if (next) void askRef.current?.(next); else setBusy(false);
     }
-  }, [city, tab, i18n.language, user, speak, playAudio, voiceOn, t, addMsg]);
+  }, [city, page, i18n.language, user, speak, playAudio, voiceOn, t, addMsg]);
   askRef.current = ask;
 
   const sendText = () => {
@@ -545,11 +597,8 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
 
   if (!user) return null;
 
-  const suggestions = [
-    t("agent.s1", "What's on this weekend?"),
-    t("agent.s2", "How do points work?"),
-    t("agent.s3", "I want to meet people tonight"),
-  ];
+  const guide = pageGuide(page, (k, d) => t(k, d, { name: AGENT_NAME }) as string);
+  const suggestions = guide.chips;
   const onRight = pos.x + size / 2 > vw / 2;
   const centred = !drag && !pinned;
   const bubbleBelow = pos.y < vh / 2;
@@ -621,7 +670,7 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
             <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto px-5 py-4" style={{ minHeight: 160 }}>
               {msgs.length === 0 && (
                 <div className="space-y-3">
-                  <p className="text-[15px] text-gray-800">{t("agent.hello", "Hey, I'm {{name}}. Tap the mic and just talk. Ask me what's on, how stuff works, or tell me a plan.", { name: AGENT_NAME })}</p>
+                  <p className="text-[15px] text-gray-800">{guide.hello}</p>
                   <div className="flex flex-wrap gap-2">
                     {suggestions.map((s) => (
                       <button key={s} onClick={() => { addMsg({ id: msgSeq++, role: "user", text: s }); ask({ text: s }); }}

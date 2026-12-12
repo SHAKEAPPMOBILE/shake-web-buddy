@@ -8,8 +8,10 @@ import { Browser } from "@capacitor/browser";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route, useNavigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, useNavigate, useLocation } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
+import { ShakeAgent, type AgentPage } from "@/components/agent/ShakeAgent";
+import { useCity } from "@/contexts/CityContext";
 import { CityProvider } from "@/contexts/CityContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { VenueProvider } from "@/contexts/VenueContext";
@@ -78,6 +80,29 @@ function ReferralTracker() {
   }, [navigate]);
 
   return null;
+}
+
+// ONE on the full-page screens that are not inside the tab layout (the tabs and full-page tab chats mount him themselves).
+// Walking to another tab or joining a group sends the person back to the main screen, which does the work.
+function RouteAgent() {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const { selectedCity } = useCity();
+  const page: AgentPage | null =
+    pathname === "/propose-plan" ? "propose-plan"
+    : pathname === "/profile" ? "edit-profile"
+    : pathname.startsWith("/chat/event/") ? "event-chat"
+    : null;
+  if (!page) return null;
+  return (
+    <ShakeAgent
+      activeTab="home"
+      page={page}
+      city={selectedCity}
+      onNavigateTab={(tab) => navigate("/", { state: { activeTab: tab } })}
+      onJoinGroup={(activity, city) => navigate("/", { state: { activeTab: "home", agentJoin: { ...activity, city } } })}
+    />
+  );
 }
 
 const App = () => {
@@ -177,6 +202,7 @@ const App = () => {
                     <Route path="/*" element={<IOSAppLayout />} />
                     <Route path="*" element={<NotFound />} />
                   </Routes>
+                  <RouteAgent />
                 </BrowserRouter>
                   </NotificationProvider>
               </TooltipProvider>
