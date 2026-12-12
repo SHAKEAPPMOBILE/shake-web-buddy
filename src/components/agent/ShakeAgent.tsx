@@ -330,7 +330,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
   // failure shows which step stopped. Written straight to the DOM so it costs no re-renders.
   const dbgRef = useRef<HTMLDivElement>(null);
   const wavesRef = useRef<HTMLDivElement>(null);
-  const dbgState = useRef({ sent: 0, last: "-" });
+  const dbgState = useRef({ sent: 0, last: "-", peak: 0, heardCount: 0 });
   const getCtx = useCallback(() => {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!audioCtxRef.current || audioCtxRef.current.state === "closed") audioCtxRef.current = new Ctx();
@@ -407,6 +407,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
         let sum = 0;
         for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
         const rms = Math.sqrt(sum / buf.length);
+        if (rms > dbgState.current.peak) dbgState.current.peak = rms;
         if (ctx.state !== "running" && now - lastWake > 1000) { lastWake = now; void ctx.resume().catch(() => {}); }
         if (rms > 0.004 && !heardAnything) { heardAnything = true; setNoSound(false); }
         else if (!heardAnything && now - liveSince > 5000) setNoSound(true);
@@ -419,8 +420,8 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
         if (calibN < 20) { calib += rms; calibN++; floor = Math.min(0.02, Math.max(0.003, calib / calibN)); }
         const talking = speakingRef.current;
         // While ONE is talking her own voice can leak into the mic, so cutting in takes a clearly louder, longer voice.
-        const thr = Math.max(floor * (talking ? 5 : 2.5), talking ? 0.045 : 0.008);
-        if (dbgRef.current) dbgRef.current.textContent = `mic ${rms.toFixed(3)} · needs ${thr.toFixed(3)} · ${ctx.state} · ${seg?.heard ? "hearing" : "waiting"} · sent ${dbgState.current.sent} · ${dbgState.current.last}`;
+        const thr = Math.max(floor * (talking ? 5 : 2.5), talking ? 0.045 : 0.006);
+        if (dbgRef.current) dbgRef.current.textContent = `mic ${rms.toFixed(3)} · peak ${dbgState.current.peak.toFixed(3)} · needs ${thr.toFixed(3)} · ${ctx.state} · ${seg?.heard ? "hearing" : "waiting"} · voice ${dbgState.current.heardCount}x · sent ${dbgState.current.sent} · ${dbgState.current.last}`;
         const voiced = rms > thr;
         voicedMs = voiced ? voicedMs + dt : Math.max(0, voicedMs - dt * 2);
         if (!voiced && !seg?.heard && calibN >= 20) floor = Math.min(0.02, floor * 0.98 + rms * 0.02);
@@ -429,6 +430,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
           if (voiced) s.lastVoice = now;
           if (!s.heard && voicedMs >= (talking ? 260 : 120)) {
             s.heard = true;
+            dbgState.current.heardCount++;
             if (talking) stopSpeaking();
             setHearing(true);
             Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
