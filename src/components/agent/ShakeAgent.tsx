@@ -207,17 +207,17 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
   const clean = (x: string) => x.replace(/[\p{Extended_Pictographic}\u200d\ufe0f]/gu, "").replace(/\s*[\u2014\u2013]\s*/g, ", ").replace(/\s{2,}/g, " ").trim();
 
   // Natural voice from the server when we have it; otherwise the device voice (best one available, no emojis).
-  const playAudio = useCallback((base64: string) => {
+  const playAudio = useCallback((base64: string, onDone?: () => void) => {
     try {
       audioRef.current?.pause();
       const a = new Audio(`data:audio/mpeg;base64,${base64}`);
       audioRef.current = a;
       setSpeaking(true);
       a.onplay = () => setSpeaking(true);
-      a.onended = () => setSpeaking(false);
-      a.onerror = () => setSpeaking(false);
-      void a.play().catch(() => setSpeaking(false));
-    } catch { setSpeaking(false); }
+      a.onended = () => { setSpeaking(false); onDone?.(); };
+      a.onerror = () => { setSpeaking(false); onDone?.(); };
+      void a.play().catch(() => { setSpeaking(false); onDone?.(); });
+    } catch { setSpeaking(false); onDone?.(); }
   }, []);
 
   const speak = useCallback((raw: string, onDone?: () => void) => {
@@ -327,8 +327,6 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
   const audioCtxRef = useRef<AudioContext | null>(null);
   // The browser gave us a mic but nothing but silence comes out of it (wrong input device, muted, or the OS blocking it).
   const [noSound, setNoSound] = useState(false);
-  // Small live readout of the voice pipeline so a silent failure shows which step stopped. Written straight to the DOM.
-  const dbgRef = useRef<HTMLDivElement>(null);
   const wavesRef = useRef<HTMLDivElement>(null);
   const dbgState = useRef({ sent: 0, last: "-", peak: 0, heardCount: 0 });
   const turnFinishRef = useRef<(() => void) | null>(null);
@@ -345,14 +343,28 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
     try { void getCtx().resume().catch(() => {}); } catch { /* */ }
   }, [getCtx]);
 
-  // The little hello when the mic is tapped. The mic opens when it has finished (the effect waits on `greeting`).
+  // The little hello when the mic is tapped, in ONE's own natural voice. It is fetched as soon as the panel opens so it is ready
+  // for the tap (a browser only lets sound start inside a tap). No natural voice ready: no hello, he just starts listening;
+  // the robotic device voice is never used for it. The mic opens when it has finished (the effect waits on `greeting`).
+  const helloRef = useRef<{ lang: string; audio: string } | null>(null);
+  useEffect(() => {
+    if (!open || !voiceOn) return;
+    const lang = (i18n.language || "en").slice(0, 2);
+    if (helloRef.current?.lang === lang) return;
+    let gone = false;
+    void supabase.functions.invoke("agent-hello", { body: { lang } }).then(({ data }) => {
+      if (!gone && data?.audio_base64) helloRef.current = { lang, audio: data.audio_base64 };
+    }).catch(() => { /* no hello, no problem */ });
+    return () => { gone = true; };
+  }, [open, voiceOn, i18n.language]);
   const sayHello = useCallback(() => {
-    if (!voiceOn || !("speechSynthesis" in window)) return;
+    const h = helloRef.current;
+    if (!voiceOn || !h) return;
     setGreeting(true);
     const done = () => setGreeting(false);
     window.setTimeout(done, 3500); // never let a stuck voice keep the mic shut
-    speak(t("agent.hello", "Hey! I'm listening."), done);
-  }, [voiceOn, speak, t]);
+    playAudio(h.audio, done);
+  }, [voiceOn, playAudio]);
 
   const startTurn = useCallback(async () => {
     if (liveTeardown.current) return;
@@ -423,7 +435,6 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
           const f = [0.55, 0.85, 1, 0.8, 0.5];
           for (let i = 0; i < bars.length; i++) (bars[i] as HTMLElement).style.height = `${(4 + lvl * 18 * f[i % f.length]).toFixed(0)}px`;
         }
-        if (dbgRef.current) dbgRef.current.textContent = `mic ${rms.toFixed(3)} · peak ${dbgState.current.peak.toFixed(3)} · needs ${thr.toFixed(3)} · ${ctx.state} · ${hasSpoken ? "heard you" : "waiting"} · sent ${dbgState.current.sent} · ${dbgState.current.last}`;
         if (rms > thr) {
           if (!hasSpoken) { hasSpoken = true; dbgState.current.heardCount++; setHearing(true); Haptics.impact({ style: ImpactStyle.Light }).catch(() => {}); }
           lastLoud = now;
@@ -724,7 +735,6 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
               {busy && <div className="flex items-center gap-2 text-sm text-gray-500"><Loader2 className="h-4 w-4 animate-spin" />{t("agent.thinking", "Thinking…")}</div>}
             </div>
 
-            {!micMuted && <div ref={dbgRef} className="px-5 pt-1 text-[10px] leading-tight text-gray-400" aria-hidden />}
             <div className="flex items-center gap-2 px-4 pt-1">
               <input
                 value={input} onChange={(e) => setInput(e.target.value)}
