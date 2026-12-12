@@ -342,7 +342,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
     if (liveTeardown.current) return;
     const gen = ++liveGen.current;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true } });
       if (gen !== liveGen.current) { stream.getTracks().forEach((tr) => tr.stop()); return; }
       const ctx = getCtx();
       void ctx.resume().catch(() => {});
@@ -370,7 +370,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
       let alive = true;
       let seg: Seg | null = null;
       let raf = 0;
-      let floor = 0.006, calib = 0, calibN = 0, voicedMs = 0, lastTick = performance.now(), lastWake = 0;
+      let floor = 0.002, voicedMs = 0, lastTick = performance.now(), lastWake = 0;
       const liveSince = performance.now();
       let heardAnything = false;
 
@@ -412,23 +412,24 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
         if (rms > 0.004 && !heardAnything) { heardAnything = true; setNoSound(false); }
         else if (!heardAnything && now - liveSince > 5000) setNoSound(true);
         if (wavesRef.current) {
-          const lvl = Math.min(1, rms / 0.05);
+          const lvl = Math.min(1, Math.sqrt(rms / 0.03));
           const bars = wavesRef.current.children;
           const f = [0.55, 0.85, 1, 0.8, 0.5];
           for (let i = 0; i < bars.length; i++) (bars[i] as HTMLElement).style.height = `${(4 + lvl * 18 * f[i % f.length]).toFixed(0)}px`;
         }
-        if (calibN < 20) { calib += rms; calibN++; floor = Math.min(0.02, Math.max(0.003, calib / calibN)); }
         const talking = speakingRef.current;
         // While ONE is talking her own voice can leak into the mic, so cutting in takes a clearly louder, longer voice.
-        const thr = Math.max(floor * (talking ? 5 : 2.5), talking ? 0.045 : 0.006);
+        const thr = Math.max(floor * (talking ? 5 : 2), talking ? 0.045 : 0.0015);
         if (dbgRef.current) dbgRef.current.textContent = `mic ${rms.toFixed(3)} · peak ${dbgState.current.peak.toFixed(3)} · needs ${thr.toFixed(3)} · ${ctx.state} · ${seg?.heard ? "hearing" : "waiting"} · voice ${dbgState.current.heardCount}x · sent ${dbgState.current.sent} · ${dbgState.current.last}`;
         const voiced = rms > thr;
         voicedMs = voiced ? voicedMs + dt : Math.max(0, voicedMs - dt * 2);
-        if (!voiced && !seg?.heard && calibN >= 20) floor = Math.min(0.02, floor * 0.98 + rms * 0.02);
+        // The floor drops to the room's quiet quickly and creeps up slowly, only while nobody is talking, and ignores spikes.
+        if (rms < floor) floor = Math.max(0.0005, floor * 0.9 + rms * 0.1);
+        else if (rms < floor * 1.5 && !seg?.heard) floor = Math.min(0.02, floor + (rms - floor) * 0.01); // only noise-sized wobble moves it up, never a voice
         const s = seg;
         if (s) {
           if (voiced) s.lastVoice = now;
-          if (!s.heard && voicedMs >= (talking ? 260 : 120)) {
+          if (!s.heard && voicedMs >= (talking ? 260 : 90)) {
             s.heard = true;
             dbgState.current.heardCount++;
             if (talking) stopSpeaking();
