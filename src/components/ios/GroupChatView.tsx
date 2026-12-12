@@ -24,7 +24,7 @@ import { ParticipantsListDialog } from "@/components/ParticipantsListDialog";
 import { useActivityVenue } from "@/contexts/VenueContext";
 import { useTextMessageLimit } from "@/hooks/useTextMessageLimit";
 import { LoadingSpinner } from "../LoadingSpinner";
-import { ACTIVITY_TYPES, getActivityById, getActivityLabel, hasEventEnded } from "@/data/activityTypes";
+import { ACTIVITY_TYPES, getActivityById, getActivityLabel, getChatWindowStart, hasEventEnded } from "@/data/activityTypes";
 import { useTranslation } from "react-i18next";
 import { getDisplayAvatarUrl } from "@/lib/avatar";
 import { EventChatGiphyPickerModal } from "@/components/eventChat/EventChatGiphyPickerModal";
@@ -404,15 +404,20 @@ export function GroupChatView({
     if (!activityType) return;
 
     const fetchMessages = async () => {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
+      // Dinner/Brunch/Drinks: everything said since the previous weekly event ended, so yesterday's messages are still
+      // here the day of the event. Other chats keep the old "since midnight" rule.
+      const windowStart = getChatWindowStart(activityType, eventDate) ?? (() => {
+        const midnight = new Date();
+        midnight.setHours(0, 0, 0, 0);
+        return midnight;
+      })();
 
       const { data, error } = await supabase
         .from("activity_messages")
         .select("*")
         .eq("activity_type", activityType)
         .eq("city", city)
-        .gte("created_at", today.toISOString())
+        .gte("created_at", windowStart.toISOString())
         .order("created_at", { ascending: true });
 
       if (error) {
@@ -462,7 +467,7 @@ export function GroupChatView({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [activityType, city, user?.id, isMuted]);
+  }, [activityType, city, eventDate, user?.id, isMuted]);
 
   // Scroll to bottom when new messages arrive. Bubbles are absolutely
   // positioned (floating), so messagesEndRef/scrollIntoView doesn't reach

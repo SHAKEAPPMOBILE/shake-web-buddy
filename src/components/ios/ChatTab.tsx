@@ -8,7 +8,7 @@ import { PlanGroupChatView } from "./PlanGroupChatView";
 import { useActivityJoins } from "@/hooks/useActivityJoins";
 import { supabase } from "@/integrations/supabase/client";
 import { format, isToday, isTomorrow } from "date-fns";
-import { ALL_ACTIVITY_TYPES, ACTIVITY_TYPES, getActivityDay, getNextOccurrenceDate, getActivityIcon } from "@/data/activityTypes";
+import { ALL_ACTIVITY_TYPES, ACTIVITY_TYPES, getActivityDay, getNextOccurrenceDate, getActivityIcon, getChatWindowStart } from "@/data/activityTypes";
 import { formatDateWithTranslation, parseDbDate } from "@/lib/date-utils";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -460,27 +460,54 @@ export function ChatTab({
         // ── Plans ───────────────────────────────────────────────────────────
         Promise.all(
           Array.from(uniquePlans.values()).map(async (plan) => {
+            // The weekly Dinner/Brunch group chat (is_auto_generated) is the carousel chat: its messages live in
+            // activity_messages by activity type + city, not in plan_messages. Reading plan_messages here always came back
+            // empty, so those chats had no "last message" and sank below every old DM.
+            const isGroupChat = !!plan.is_auto_generated;
+            const chatWindowStart = isGroupChat ? getChatWindowStart(plan.activity_type, plan.scheduled_for) : null;
             const [{ data: profile }, { count }, { data: planReadStatus }] = await Promise.all([
               supabase.from("profiles").select("name, avatar_url").eq("user_id", plan.user_id).maybeSingle(),
               supabase.from("activity_joins").select("*", { count: "exact", head: true }).eq("activity_id", plan.id),
-              supabase.from("activity_read_status").select("last_read_at").eq("user_id", user.id).eq("activity_type", plan.id).maybeSingle(),
+              isGroupChat
+                ? supabase.from("activity_read_status").select("last_read_at").eq("user_id", user.id).eq("activity_type", plan.activity_type).eq("city", plan.city).maybeSingle()
+                : supabase.from("activity_read_status").select("last_read_at").eq("user_id", user.id).eq("activity_type", plan.id).maybeSingle(),
             ]);
             const lastPlanRead = planReadStatus?.last_read_at || plan.created_at;
-            const [{ count: unreadPlanCount }, { data: lastPlanMsg }] = await Promise.all([
-              supabase
-                .from("plan_messages")
-                .select("*", { count: "exact", head: true })
-                .eq("activity_id", plan.id)
-                .gt("created_at", lastPlanRead)
-                .neq("user_id", user.id),
-              supabase
-                .from("plan_messages")
-                .select("created_at")
-                .eq("activity_id", plan.id)
-                .order("created_at", { ascending: false })
-                .limit(1)
-                .maybeSingle(),
-            ]);
+            const [{ count: unreadPlanCount }, { data: lastPlanMsg }] = isGroupChat
+              ? await Promise.all([
+                  supabase
+                    .from("activity_messages")
+                    .select("*", { count: "exact", head: true })
+                    .eq("activity_type", plan.activity_type)
+                    .eq("city", plan.city)
+                    .gte("created_at", (chatWindowStart ?? new Date(0)).toISOString())
+                    .gt("created_at", lastPlanRead)
+                    .neq("user_id", user.id),
+                  supabase
+                    .from("activity_messages")
+                    .select("created_at")
+                    .eq("activity_type", plan.activity_type)
+                    .eq("city", plan.city)
+                    .gte("created_at", (chatWindowStart ?? new Date(0)).toISOString())
+                    .order("created_at", { ascending: false })
+                    .limit(1)
+                    .maybeSingle(),
+                ])
+              : await Promise.all([
+                  supabase
+                    .from("plan_messages")
+                    .select("*", { count: "exact", head: true })
+                    .eq("activity_id", plan.id)
+                    .gt("created_at", lastPlanRead)
+                    .neq("user_id", user.id),
+                  supabase
+                    .from("plan_messages")
+                    .select("created_at")
+                    .eq("activity_id", plan.id)
+                    .order("created_at", { ascending: false })
+                    .limit(1)
+                    .maybeSingle(),
+                ]);
 
             return {
               id: plan.id,

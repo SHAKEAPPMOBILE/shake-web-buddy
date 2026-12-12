@@ -5,7 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Haptics, ImpactStyle, NotificationType } from "@capacitor/haptics";
 import confetti from "canvas-confetti";
-import { Mic, MicOff, Send, Volume2, VolumeX, X, Loader2, CalendarDays, MapPin } from "lucide-react";
+import { MicOff, Send, Volume2, VolumeX, X, Loader2, CalendarDays, MapPin } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
@@ -36,16 +36,13 @@ interface ShakeAgentProps {
   onJoinGroup: (activity: { id: string; label: string; emoji: string }, city?: string) => void | Promise<void>;
 }
 
-// Where he sits on each screen. The sides avoid the Dinner/Brunch circles on Home and the action buttons on the plan feed.
-const DEFAULT_SPOT: Record<Tab, { side: "left" | "right"; bottom: number }> = {
-  home: { side: "right", bottom: 108 },
-  plans: { side: "left", bottom: 108 },
-  chat: { side: "right", bottom: 108 },
-  profile: { side: "right", bottom: 108 },
-};
-const SPOT_KEY = "shake_agent_spot_v1";
+// He perches at the top centre of every screen (below the notch) and follows you from page to page. Full size on Home, a
+// little smaller elsewhere so he fits the page headers. If the person drags him somewhere, he stays there on every page.
+const TAB_SIZE: Record<Tab, number> = { home: 62, plans: 46, chat: 46, profile: 46 };
+const TOP_GAP = 10; // px under the safe area
+const DEFAULT_Y_GUESS = 64; // only for deciding which side the speech bubble opens on
+const SPOT_KEY = "shake_agent_spot_v2"; // v2: v1 stored bottom-corner spots, which no longer apply
 const VOICE_KEY = "shake_agent_voice_v1";
-const SIZE = 62;
 const MAX_UTTERANCE_MS = 20000;
 const VAD_SILENCE_MS = 1100; // quiet this long after speaking = done talking
 const PREROLL_MS = 1500; // how much quiet we keep before a voice starts (so the first word is never clipped)
@@ -84,12 +81,14 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
   const navigate = useNavigate();
   const tab: Tab = (["home", "plans", "chat", "profile"].includes(activeTab) ? activeTab : "home") as Tab;
 
-  // ---- position: per-screen default, or wherever the user dragged him (then he stays there) ----
+  // ---- position: top centre by default, or wherever the user dragged him (then he stays there on every page) ----
+  const size = TAB_SIZE[tab];
   const [pinned, setPinned] = useState<{ x: number; y: number } | null>(() => {
     try { return JSON.parse(localStorage.getItem(SPOT_KEY) || "null"); } catch { return null; }
   });
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
   const dragRef = useRef<{ startX: number; startY: number; originX: number; originY: number; moved: boolean } | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
   const [vw, setVw] = useState(() => window.innerWidth);
   const [vh, setVh] = useState(() => window.innerHeight);
   useEffect(() => {
@@ -97,15 +96,10 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
   }, []);
-
-  const spot = DEFAULT_SPOT[tab];
-  const rest = useMemo(() => {
-    if (pinned) return { x: Math.min(Math.max(8, pinned.x), vw - SIZE - 8), y: Math.min(Math.max(80, pinned.y), vh - SIZE - 70) };
-    // In a browser the "Get the app" pill sits bottom right, so on that side he perches above it (never in the installed app).
-    const lift = !Capacitor.isNativePlatform() && spot.side === "right" ? 64 : 0;
-    return { x: spot.side === "right" ? vw - SIZE - 10 : 10, y: vh - spot.bottom - lift - SIZE };
-  }, [pinned, spot, vw, vh]);
-  const pos = drag ?? rest;
+  const clampX = (x: number) => Math.min(Math.max(8, x), vw - size - 8);
+  const clampY = (y: number) => Math.min(Math.max(8, y), vh - size - 70);
+  // Numbers are only for dragging and for choosing the bubble side; the default spot is placed with CSS so it respects the notch.
+  const pos = drag ?? (pinned ? { x: clampX(pinned.x), y: clampY(pinned.y) } : { x: (vw - size) / 2, y: DEFAULT_Y_GUESS });
 
   // ---- conversation ----
   const [open, setOpen] = useState(false);
@@ -136,7 +130,9 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
   // eyes follow the finger
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
-      const cx = pos.x + SIZE / 2, cy = pos.y + SIZE / 2;
+      const r = wrapRef.current?.getBoundingClientRect();
+      if (!r) return;
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       const dx = (e.clientX - cx) / 160, dy = (e.clientY - cy) / 160;
       setGaze({ x: Math.max(-1, Math.min(1, dx)), y: Math.max(-1, Math.min(1, dy)) });
     };
@@ -144,7 +140,7 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("pointerup", off, { passive: true });
     return () => { window.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", off); };
-  }, [pos.x, pos.y]);
+  }, []);
 
   useEffect(() => { scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" }); }, [msgs, busy, open]);
 
@@ -258,18 +254,38 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
     setHearing(false);
   }, []);
 
+  // iPhones only let an AudioContext run if it was started inside a tap, so it is made (and resumed) when the person taps
+  // him, kept for the whole session, and reused every time the mic starts. A context made later, after the mic permission
+  // await, stays "suspended" and reads pure silence, which is exactly "nothing was being listened".
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const [needsTap, setNeedsTap] = useState(false);
+  const levelRef = useRef<HTMLSpanElement>(null);
+  const getCtx = useCallback(() => {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!audioCtxRef.current || audioCtxRef.current.state === "closed") audioCtxRef.current = new Ctx();
+    return audioCtxRef.current;
+  }, []);
+  const unlockAudio = useCallback(() => { try { void getCtx().resume().catch(() => {}); } catch { /* */ } }, [getCtx]);
+
   const startLive = useCallback(async () => {
     if (liveTeardown.current) return;
     const gen = ++liveGen.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       if (gen !== liveGen.current) { stream.getTracks().forEach((tr) => tr.stop()); return; }
-      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ctx = new Ctx();
+      const ctx = getCtx();
       void ctx.resume().catch(() => {});
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 1024;
-      ctx.createMediaStreamSource(stream).connect(analyser);
+      const source = ctx.createMediaStreamSource(stream);
+      source.connect(analyser);
+      // Still asleep (the tap that woke it was too long ago)? Wake it on the very next touch and keep trying meanwhile.
+      const wake = () => { void ctx.resume().catch(() => {}); };
+      const onState = () => setNeedsTap(ctx.state !== "running");
+      ctx.addEventListener("statechange", onState);
+      onState();
+      window.addEventListener("pointerdown", wake);
+      window.addEventListener("touchend", wake);
       const buf = new Float32Array(analyser.fftSize);
       const mimeType = MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
 
@@ -277,7 +293,7 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
       let alive = true;
       let seg: Seg | null = null;
       let raf = 0;
-      let floor = 0.006, calib = 0, calibN = 0, voicedMs = 0, lastTick = performance.now();
+      let floor = 0.006, calib = 0, calibN = 0, voicedMs = 0, lastTick = performance.now(), lastWake = 0;
 
       const begin = () => {
         const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
@@ -310,10 +326,12 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
         let sum = 0;
         for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
         const rms = Math.sqrt(sum / buf.length);
+        if (ctx.state !== "running" && now - lastWake > 1000) { lastWake = now; void ctx.resume().catch(() => {}); }
+        if (levelRef.current) levelRef.current.style.transform = `scale(${(1 + Math.min(1, rms / 0.06) * 1.6).toFixed(2)})`;
         if (calibN < 20) { calib += rms; calibN++; floor = Math.min(0.02, Math.max(0.003, calib / calibN)); }
         const talking = speakingRef.current;
         // While ONE is talking her own voice can leak into the mic, so cutting in takes a clearly louder, longer voice.
-        const thr = Math.max(floor * (talking ? 5 : 2.5), talking ? 0.045 : 0.018);
+        const thr = Math.max(floor * (talking ? 5 : 2.5), talking ? 0.045 : 0.012);
         const voiced = rms > thr;
         voicedMs = voiced ? voicedMs + dt : Math.max(0, voicedMs - dt * 2);
         if (!voiced && !seg?.heard && calibN >= 20) floor = Math.min(0.02, floor * 0.98 + rms * 0.02);
@@ -342,7 +360,11 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
         seg = null;
         if (s) { s.rec.onstop = null; try { if (s.rec.state !== "inactive") s.rec.stop(); } catch { /* */ } }
         stream.getTracks().forEach((tr) => tr.stop());
-        void ctx.close().catch(() => {});
+        window.removeEventListener("pointerdown", wake);
+        window.removeEventListener("touchend", wake);
+        ctx.removeEventListener("statechange", onState);
+        try { source.disconnect(); analyser.disconnect(); } catch { /* */ }
+        setNeedsTap(false);
       };
       begin();
       raf = requestAnimationFrame(tick);
@@ -352,7 +374,7 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
       addMsg({ id: msgSeq++, role: "assistant", text: t("agent.micBlocked", "I can't use your mic. Allow it for SHAKE in Settings, or just type to me.") });
       setMicMuted(true);
     }
-  }, [t, addMsg]);
+  }, [t, addMsg, getCtx]);
 
   useEffect(() => {
     const on = () => setVisible(!document.hidden);
@@ -483,7 +505,8 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
   // ---- drag / tap ----
   const onPointerDown = (e: React.PointerEvent) => {
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    dragRef.current = { startX: e.clientX, startY: e.clientY, originX: pos.x, originY: pos.y, moved: false };
+    const r = wrapRef.current?.getBoundingClientRect();
+    dragRef.current = { startX: e.clientX, startY: e.clientY, originX: r?.left ?? pos.x, originY: r?.top ?? pos.y, moved: false };
   };
   const onPointerMove = (e: React.PointerEvent) => {
     const d = dragRef.current;
@@ -498,12 +521,16 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
     dragRef.current = null;
     if (!d) return;
     if (d.moved && drag) {
-      // snap to the nearest side and remember it
-      const x = drag.x + SIZE / 2 < vw / 2 ? 10 : vw - SIZE - 10;
-      const y = Math.min(Math.max(80, drag.y), vh - SIZE - 70);
-      const p = { x, y };
-      setPinned(p);
-      try { localStorage.setItem(SPOT_KEY, JSON.stringify(p)); } catch { /* */ }
+      const x = clampX(drag.x), y = clampY(drag.y);
+      // Dropped back near his home spot (top centre): forget the custom spot, he goes home and follows the default again.
+      if (Math.abs(x - (vw - size) / 2) < 44 && y < 110) {
+        setPinned(null);
+        try { localStorage.removeItem(SPOT_KEY); } catch { /* */ }
+      } else {
+        const p = { x, y };
+        setPinned(p);
+        try { localStorage.setItem(SPOT_KEY, JSON.stringify(p)); } catch { /* */ }
+      }
       setDrag(null);
       Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
     } else {
@@ -511,6 +538,7 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
       setBubble(null);
       setMicMuted(false);
       pendingJoinRef.current = null;
+      unlockAudio(); // inside the tap, so iOS lets the mic analyser run
       setOpen(true);
       Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {});
     }
@@ -523,22 +551,29 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
     t("agent.s2", "How do points work?"),
     t("agent.s3", "I want to meet people tonight"),
   ];
-  const onRight = pos.x + SIZE / 2 > vw / 2;
+  const onRight = pos.x + size / 2 > vw / 2;
+  const centred = !drag && !pinned;
+  const bubbleBelow = pos.y < vh / 2;
+  const closeConversation = () => { setOpen(false); stopSpeaking(); };
 
   return (
     <>
       {/* the character, perched */}
       {!hidden && !open && (
         <div
+          ref={wrapRef}
           className="fixed z-[55] touch-none select-none"
-          style={{
-            left: pos.x, top: pos.y, width: SIZE,
-            transition: drag ? "none" : "left .55s cubic-bezier(.3,1.3,.5,1), top .55s cubic-bezier(.3,1.3,.5,1)",
-          }}
+          style={centred
+            ? { left: "50%", marginLeft: -size / 2, top: `calc(env(safe-area-inset-top, 0px) + ${TOP_GAP}px)`, width: size }
+            : { left: pos.x, top: pos.y, width: size, transition: drag ? "none" : "left .55s cubic-bezier(.3,1.3,.5,1), top .55s cubic-bezier(.3,1.3,.5,1)" }}
         >
           {bubble && (
             <div
-              className={cn("absolute bottom-full mb-2 w-64 rounded-2xl bg-white p-3 text-sm text-gray-900 shadow-xl ring-1 ring-black/5", onRight ? "right-0" : "left-0")}
+              className={cn(
+                "absolute w-64 rounded-2xl bg-white p-3 text-sm text-gray-900 shadow-xl ring-1 ring-black/5",
+                bubbleBelow ? "top-full mt-2" : "bottom-full mb-2",
+                centred ? "left-1/2 -translate-x-1/2" : onRight ? "right-0" : "left-0",
+              )}
               onPointerDown={(e) => e.stopPropagation()}
             >
               <p className="leading-snug">{bubble.text}</p>
@@ -556,7 +591,7 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
             className="block rounded-full drop-shadow-xl active:scale-95"
             style={{ animation: drag ? undefined : "oneBob 3.2s ease-in-out infinite" }}
           >
-            <ShakeMascot size={SIZE} mood={mood} look={gaze} />
+            <ShakeMascot size={size} mood={mood} look={gaze} />
           </button>
           <style>{`@keyframes oneBob { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-4px) } }`}</style>
         </div>
@@ -565,20 +600,27 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
       {/* the conversation */}
       {open && (
         <div className="fixed inset-0 z-[80] flex flex-col justify-end" role="dialog" aria-label={AGENT_NAME}>
-          <button className="absolute inset-0 bg-black/35 backdrop-blur-[2px]" aria-label="Close" onClick={() => { setOpen(false); stopSpeaking(); }} />
+          <button className="absolute inset-0 bg-black/35 backdrop-blur-[2px]" aria-label="Close" onClick={closeConversation} />
           <div className="relative mx-auto flex max-h-[82vh] w-full max-w-xl flex-col rounded-t-[28px] bg-white shadow-2xl" style={{ paddingBottom: "max(env(safe-area-inset-bottom), 12px)" }}>
             <div className="flex items-center gap-3 px-5 pt-4">
               <ShakeMascot size={44} mood={mood} />
               <div className="min-w-0 flex-1">
                 <div className="text-base font-bold text-gray-900">{AGENT_NAME}</div>
-                <div className="truncate text-xs text-gray-500">{hearing ? t("agent.listeningNow", "Listening…") : busy ? t("agent.thinking", "Thinking…") : speaking ? t("agent.talking", "Talking, cut in anytime") : !micMuted ? t("agent.listeningLive", "Listening, just talk") : t("agent.tagline", "Ask me anything about SHAKE")}</div>
+                <div
+                  className={cn("flex items-center gap-1.5 truncate text-xs text-gray-500", micMuted && "cursor-pointer underline decoration-dotted underline-offset-2")}
+                  onClick={micMuted ? () => { unlockAudio(); setMicMuted(false); } : undefined}
+                  role={micMuted ? "button" : undefined}
+                >
+                  {micMuted && <MicOff className="h-3 w-3 shrink-0" />}
+                  {!micMuted && !needsTap && <span ref={levelRef} aria-hidden className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500 transition-transform duration-100" />}
+                  {needsTap ? t("agent.tapToWake", "Tap anywhere so I can hear you") : hearing ? t("agent.listeningNow", "Listening…") : busy ? t("agent.thinking", "Thinking…") : speaking ? t("agent.talking", "Talking, cut in anytime") : !micMuted ? t("agent.listeningLive", "Listening, just talk") : t("agent.micOffTap", "Mic is off, tap to turn it on")}
+                </div>
               </div>
               <button
                 className="rounded-full p-2 text-gray-500 active:bg-gray-100"
                 aria-label={voiceOn ? "Mute voice" : "Unmute voice"}
                 onClick={() => { const v = !voiceOn; setVoiceOn(v); localStorage.setItem(VOICE_KEY, v ? "1" : "0"); if (!v) stopSpeaking(); }}
               >{voiceOn ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}</button>
-              <button className="rounded-full p-2 text-gray-500 active:bg-gray-100" aria-label="Close" onClick={() => { setOpen(false); stopSpeaking(); }}><X className="h-5 w-5" /></button>
             </div>
 
             <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto px-5 py-4" style={{ minHeight: 160 }}>
@@ -637,11 +679,9 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
               {input.trim() ? (
                 <button onClick={sendText} disabled={busy} aria-label="Send" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-black text-white active:scale-95 disabled:opacity-40"><Send className="h-5 w-5" /></button>
               ) : (
-                <button
-                  onClick={() => setMicMuted((m) => !m)}
-                  aria-label={micMuted ? "Turn the mic on" : "Mute the mic"}
-                  className={cn("flex h-12 w-12 shrink-0 items-center justify-center rounded-full active:scale-95", micMuted ? "bg-gray-200 text-gray-500" : "bg-shake-yellow text-gray-900")}
-                >{micMuted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}</button>
+                // One button at a time: the X pill is where the mic button used to be. The conversation is open for as long as
+                // it is there, and tapping it ends the conversation.
+                <button onClick={closeConversation} aria-label={t("agent.endConversation", "End the conversation")} className="flex h-12 shrink-0 items-center justify-center rounded-full bg-black px-6 text-white shadow active:scale-95"><X className="h-5 w-5" /></button>
               )}
             </div>
           </div>

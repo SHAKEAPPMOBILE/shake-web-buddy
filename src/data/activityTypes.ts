@@ -322,6 +322,25 @@ export function hasEventEnded(activityType: string, day: Date, now: number = Dat
   return start !== null && now > start.getTime() + EVENT_DURATION_MS;
 }
 
+/**
+ * Where a Dinner/Brunch/Drinks chat starts: just after the PREVIOUS weekly event ended. The chat is shared by every
+ * week of the same activity in the same city, so this keeps this week's messages (yesterday's included) and leaves
+ * last week's behind. Null for activities without a fixed start time; callers keep their old "since midnight" rule.
+ */
+export function getChatWindowStart(activityType: string, eventDate?: string | null): Date | null {
+  if (!ACTIVITY_START_TIMES[activityType]) return null;
+  let day: Date;
+  if (eventDate) {
+    day = new Date(eventDate.replace(" ", "T").replace(/\+00(:00)?$/, "Z"));
+    if (Number.isNaN(day.getTime())) day = getNextOccurrenceDate(activityType);
+  } else {
+    day = getNextOccurrenceDate(activityType);
+  }
+  const start = eventStartOnDay(activityType, day);
+  if (!start) return null;
+  return new Date(start.getTime() - 7 * 24 * 60 * 60 * 1000 + EVENT_DURATION_MS);
+}
+
 /** Days / hours / minutes / seconds left until `start`, or null if it is not inside the countdown window. */
 export function getCountdownParts(start: Date, now: number = Date.now()) {
   const ms = start.getTime() - now;

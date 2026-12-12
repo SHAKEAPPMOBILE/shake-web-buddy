@@ -8,6 +8,7 @@ import { getTranslatedActivityLabel, getTranslatedDayName } from "@/lib/activity
 import { useNavigate, Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import shakeLogo from "@/assets/shake-logo-new.png";
+import { EventCountdown } from "@/components/ios/EventCountdown";
 import { LandingCarousel } from "@/components/LandingCarousel";
 import { useCity } from "@/contexts/CityContext";
 import { useTranslation } from "react-i18next";
@@ -958,6 +959,10 @@ export function HomeTab({ onSelectActivity, onConfirmActivity, showActivities = 
                         : <>{currentActivity?.dayNumber}{currentActivity?.nextDate ? ` ${format(currentActivity.nextDate, 'MMM')}` : ''}, {currentDayName}</>
                       }
                     </div>
+                  )}
+                  {/* SHAKE's own Dinner/Brunch: counts down from one day before. Renders nothing for the rest. */}
+                  {currentActivity && !currentActivity.isProposePlan && !currentActivity.isDiscover && !currentActivity.isMatchMeUp && currentActivity.nextDate && (
+                    <EventCountdown variant="inline" activityType={currentActivity.id} eventDate={currentActivity.nextDate.toISOString()} />
                   )}
                 </div>
 
