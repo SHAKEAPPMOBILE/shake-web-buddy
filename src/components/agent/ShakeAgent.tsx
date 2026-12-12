@@ -98,9 +98,10 @@ const SIDE_GAP = 14;
 const DEFAULT_Y_GUESS = 64; // only for deciding which side the speech bubble opens on
 const SPOT_KEY = "shake_agent_spot_v2"; // v2: v1 stored bottom-corner spots, which no longer apply
 const VOICE_KEY = "shake_agent_voice_v1";
-const MAX_UTTERANCE_MS = 20000;
-const VAD_SILENCE_MS = 1100; // quiet this long after speaking = done talking
-const PREROLL_MS = 1500; // how much quiet we keep before a voice starts (so the first word is never clipped)
+const MAX_UTTERANCE_MS = 25000;
+const TURN_SILENCE_MS = 1500; // quiet this long after you spoke = done talking (same as the plan voice note)
+const NO_SPEECH_MS = 12000; // nobody spoke at all: stop listening instead of sitting there
+const MIN_TURN_MS = 700;
 
 const UPDATE_NUDGE_KEY = "shake_update_nudge_v1";
 // true when `latest` is a newer version than `installed` (same dotted comparison the forced-update gate uses)
@@ -164,6 +165,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [hearing, setHearing] = useState(false);
+  const [greeting, setGreeting] = useState(false);
   const [micMuted, setMicMuted] = useState(false);
   const [visible, setVisible] = useState(() => !document.hidden);
   const [speaking, setSpeaking] = useState(false);
@@ -210,6 +212,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
       audioRef.current?.pause();
       const a = new Audio(`data:audio/mpeg;base64,${base64}`);
       audioRef.current = a;
+      setSpeaking(true);
       a.onplay = () => setSpeaking(true);
       a.onended = () => setSpeaking(false);
       a.onerror = () => setSpeaking(false);
@@ -217,9 +220,9 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
     } catch { setSpeaking(false); }
   }, []);
 
-  const speak = useCallback((raw: string) => {
+  const speak = useCallback((raw: string, onDone?: () => void) => {
     const text = clean(raw);
-    if (!voiceOn || !text || !("speechSynthesis" in window)) return;
+    if (!voiceOn || !text || !("speechSynthesis" in window)) { onDone?.(); return; }
     try {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
@@ -230,10 +233,11 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
       if (best) u.voice = best;
       u.pitch = 1.05; u.rate = 1.05;
       u.onstart = () => setSpeaking(true);
-      u.onend = () => setSpeaking(false);
-      u.onerror = () => setSpeaking(false);
+      u.onend = () => { setSpeaking(false); onDone?.(); };
+      u.onerror = () => { setSpeaking(false); onDone?.(); };
+      setSpeaking(true); // flagged at once so the mic does not open in the gap before her voice starts
       window.speechSynthesis.speak(u);
-    } catch { /* speech is a bonus */ }
+    } catch { setSpeaking(false); onDone?.(); }
   }, [voiceOn, i18n.language]);
 
   const stopSpeaking = () => { try { window.speechSynthesis?.cancel(); audioRef.current?.pause(); } catch { /* */ } setSpeaking(false); };
@@ -309,9 +313,9 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
     ask({ text });
   };
 
-  // ---- always-on listening while the panel is open ----
-  // One mic stream stays open. A recorder runs on a short rolling window; when a voice shows up the recording is kept, and when it
-  // goes quiet it is sent. Talking over ONE (even while she speaks) cuts her off and starts the next message.
+  // ---- voice, one turn at a time (the same way the plan voice note works) ----
+  // Tap the mic: ONE says hi, then one recording starts. It ends on its own after you pause (or when you tap the round button),
+  // goes to ONE, ONE answers out loud, and the next turn starts. No always-on rolling recorder.
   const stopLive = useCallback(() => {
     liveGen.current++;
     liveTeardown.current?.();
@@ -319,170 +323,124 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
     setHearing(false);
   }, []);
 
-  // iPhones only let an AudioContext run if it was started inside a tap, so it is made (and resumed) when the person taps
-  // him, kept for the whole session, and reused every time the mic starts. A context made later, after the mic permission
-  // await, stays "suspended" and reads pure silence, which is exactly "nothing was being listened".
+  // iPhones only let an AudioContext run if it was started inside a tap, so the tap wakes one that is kept as a fallback.
   const audioCtxRef = useRef<AudioContext | null>(null);
-  const [needsTap, setNeedsTap] = useState(false);
   // The browser gave us a mic but nothing but silence comes out of it (wrong input device, muted, or the OS blocking it).
   const [noSound, setNoSound] = useState(false);
-  // Small live readout of the voice pipeline (mic level, what it needs, recordings sent, what came back), so a silent
-  // failure shows which step stopped. Written straight to the DOM so it costs no re-renders.
+  // Small live readout of the voice pipeline so a silent failure shows which step stopped. Written straight to the DOM.
   const dbgRef = useRef<HTMLDivElement>(null);
-  // Two ways to open the mic. "processed" (the browser's echo cancel + noise suppression) is what worked before; on some laptops it
-  // squashes a voice to almost nothing, so if the level stays near zero ONE switches itself to "raw" (gain only) and remembers it.
-  const micModeRef = useRef<"processed" | "raw">((() => { try { return localStorage.getItem("shake_agent_mic_mode") === "raw" ? "raw" : "processed"; } catch { return "processed"; } })());
-  const [micTry, setMicTry] = useState(0);
   const wavesRef = useRef<HTMLDivElement>(null);
-  const dbgState = useRef({ sent: 0, last: "-", peak: 0, heardCount: 0, track: "" });
+  const dbgState = useRef({ sent: 0, last: "-", peak: 0, heardCount: 0 });
+  const turnFinishRef = useRef<(() => void) | null>(null);
+  const turnStartedRef = useRef(0);
+  const [turnN, setTurnN] = useState(0);
   const getCtx = useCallback(() => {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!audioCtxRef.current || audioCtxRef.current.state === "closed") audioCtxRef.current = new Ctx();
     return audioCtxRef.current;
   }, []);
-  // Only iPhones and iPads need the engine woken inside the tap; everywhere else a pre-made one is just one more thing in the way.
   const unlockAudio = useCallback(() => {
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     if (!ios) return;
     try { void getCtx().resume().catch(() => {}); } catch { /* */ }
   }, [getCtx]);
 
-  const startLive = useCallback(async () => {
+  // The little hello when the mic is tapped. The mic opens when it has finished (the effect waits on `greeting`).
+  const sayHello = useCallback(() => {
+    if (!voiceOn || !("speechSynthesis" in window)) return;
+    setGreeting(true);
+    const done = () => setGreeting(false);
+    window.setTimeout(done, 3500); // never let a stuck voice keep the mic shut
+    speak(t("agent.hello", "Hey! I'm listening."), done);
+  }, [voiceOn, speak, t]);
+
+  const startTurn = useCallback(async () => {
     if (liveTeardown.current) return;
     const gen = ++liveGen.current;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: micModeRef.current === "raw"
-        ? { echoCancellation: false, noiseSuppression: false, autoGainControl: true }
-        : { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (gen !== liveGen.current) { stream.getTracks().forEach((tr) => tr.stop()); return; }
-      // Exactly what worked before: a fresh audio engine made right after the mic permission. Only if the browser leaves it
-      // asleep (iPhones do that outside a tap) do we fall back to the one woken inside the person's tap.
+      const mimeType = MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      const chunks: Blob[] = [];
+      let ended = false, send = false, hasSpoken = false;
+      const startedAt = Date.now();
+      turnStartedRef.current = performance.now();
+      let lastLoud = startedAt;
+      dbgState.current.peak = 0;
+      recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((tr) => tr.stop());
+        if (!send) return;
+        const blob = new Blob(chunks, { type: recorder.mimeType || mimeType || "audio/webm" });
+        if (blob.size < 1200) { dbgState.current.last = `too short (${blob.size}B)`; setTurnN((n) => n + 1); return; }
+        dbgState.current.sent++;
+        dbgState.current.last = `sent ${Math.round(blob.size / 1024)}KB`;
+        void askRef.current?.({ audio: { base64: await blobToBase64(blob), mime: blob.type } });
+      };
+      recorder.start();
+
+      // A fresh audio engine right after the permission, like the plan voice note. If the browser leaves it asleep, use the one woken in the tap.
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       let ctx = new Ctx();
       try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 300))]); } catch { /* */ }
-      if (gen !== liveGen.current) { void ctx.close().catch(() => {}); stream.getTracks().forEach((tr) => tr.stop()); return; }
       if (ctx.state !== "running") { void ctx.close().catch(() => {}); ctx = getCtx(); void ctx.resume().catch(() => {}); }
       const ownCtx = ctx !== audioCtxRef.current;
       const analyser = ctx.createAnalyser();
-      analyser.fftSize = 1024;
+      analyser.fftSize = 2048;
       const source = ctx.createMediaStreamSource(stream);
       source.connect(analyser);
-      const track = stream.getAudioTracks()[0];
-      dbgState.current.track = track ? `${(track.label || "no label").slice(0, 28)} · ${track.muted ? "MUTED" : "live"} · ${track.readyState}` : "no track";
-      // Still asleep (the tap that woke it was too long ago)? Wake it on the very next touch and keep trying meanwhile.
-      const wake = () => { void ctx.resume().catch(() => {}); };
-      const onState = () => setNeedsTap(ctx.state !== "running");
-      ctx.addEventListener("statechange", onState);
-      onState();
-      window.addEventListener("pointerdown", wake);
-      window.addEventListener("touchend", wake);
-      const buf = new Float32Array(analyser.fftSize);
-      const mimeType = MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      let base = 0.01; // the room's quiet level, so a soft voice on a quiet mic still counts
 
-      interface Seg { rec: MediaRecorder; chunks: Blob[]; startedAt: number; lastVoice: number; heard: boolean }
-      let alive = true;
-      let seg: Seg | null = null;
-      let raf = 0;
-      let floor = 0.002, voicedMs = 0, lastTick = performance.now(), lastWake = 0;
-      const liveSince = performance.now();
-      let heardAnything = false;
-      dbgState.current.peak = 0;
-
-      const begin = () => {
-        const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-        const s: Seg = { rec, chunks: [], startedAt: performance.now(), lastVoice: 0, heard: false };
-        rec.ondataavailable = (e) => { if (e.data.size) s.chunks.push(e.data); };
-        rec.start();
-        seg = s;
-      };
-      const finish = (send: boolean) => {
-        const s = seg;
-        seg = null;
-        if (!s) return;
-        s.rec.onstop = async () => {
-          if (!send) return;
-          const blob = new Blob(s.chunks, { type: s.rec.mimeType || mimeType || "audio/webm" });
-          if (blob.size < 1200) { dbgState.current.last = `too short (${blob.size}B)`; return; }
-          dbgState.current.sent++;
-          dbgState.current.last = `sent ${Math.round(blob.size / 1024)}KB`;
-          void askRef.current?.({ audio: { base64: await blobToBase64(blob), mime: blob.type } });
-        };
-        try { if (s.rec.state !== "inactive") s.rec.stop(); } catch { /* */ }
+      const finish = (sendIt: boolean) => {
+        if (ended) return;
+        ended = true;
+        send = sendIt;
+        clearInterval(timer);
+        turnFinishRef.current = null;
+        if (liveTeardown.current === teardown) liveTeardown.current = null;
+        try { source.disconnect(); analyser.disconnect(); } catch { /* */ }
+        if (ownCtx) void ctx.close().catch(() => {});
         setHearing(false);
-        if (alive) begin();
+        if (recorder.state === "recording") { try { recorder.stop(); } catch { stream.getTracks().forEach((tr) => tr.stop()); } }
+        else stream.getTracks().forEach((tr) => tr.stop());
       };
+      const teardown = () => finish(false);
 
-      const tick = () => {
-        if (!alive) return;
-        const now = performance.now();
-        const dt = Math.min(now - lastTick, 100);
-        lastTick = now;
-        analyser.getFloatTimeDomainData(buf);
-        let sum = 0;
-        for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
-        const rms = Math.sqrt(sum / buf.length);
+      const timer = window.setInterval(() => {
+        analyser.getByteTimeDomainData(data);
+        let sumSquares = 0;
+        for (let i = 0; i < data.length; i++) { const v = (data[i] - 128) / 128; sumSquares += v * v; }
+        const rms = Math.sqrt(sumSquares / data.length);
+        const now = Date.now();
+        base = Math.min(Math.max(rms, 0.001), base * 1.01);
+        const thr = Math.min(0.02, Math.max(0.008, base * 3));
         if (rms > dbgState.current.peak) dbgState.current.peak = rms;
-        if (ctx.state !== "running" && now - lastWake > 1000) { lastWake = now; void ctx.resume().catch(() => {}); }
-        if (micModeRef.current === "processed" && now - liveSince > 4500 && dbgState.current.peak < 0.02) {
-          micModeRef.current = "raw";
-          dbgState.current.last = "level too low, switching to raw mic";
-          setMicTry((n) => n + 1);
-          return; // this stream is being replaced; the effect starts a new one
-        }
-        if (rms > 0.004 && !heardAnything) { heardAnything = true; setNoSound(false); }
-        else if (!heardAnything && now - liveSince > 5000) setNoSound(true);
         if (wavesRef.current) {
-          const lvl = Math.min(1, Math.sqrt(rms / 0.03));
+          const lvl = Math.min(1, Math.sqrt(rms / 0.06));
           const bars = wavesRef.current.children;
           const f = [0.55, 0.85, 1, 0.8, 0.5];
           for (let i = 0; i < bars.length; i++) (bars[i] as HTMLElement).style.height = `${(4 + lvl * 18 * f[i % f.length]).toFixed(0)}px`;
         }
-        const talking = speakingRef.current;
-        // While ONE is talking her own voice can leak into the mic, so cutting in takes a clearly louder, longer voice.
-        const thr = Math.max(floor * (talking ? 5 : 2), talking ? (micModeRef.current === "raw" ? 0.12 : 0.045) : 0.0015);
-        if (dbgRef.current) dbgRef.current.textContent = `mic ${rms.toFixed(3)} · peak ${dbgState.current.peak.toFixed(3)} · needs ${thr.toFixed(3)} · ${ctx.state} · ${seg?.heard ? "hearing" : "waiting"} · voice ${dbgState.current.heardCount}x · ${micModeRef.current} · ${dbgState.current.track} · sent ${dbgState.current.sent} · ${dbgState.current.last}`;
-        const voiced = rms > thr;
-        voicedMs = voiced ? voicedMs + dt : Math.max(0, voicedMs - dt * 2);
-        // The floor drops to the room's quiet quickly and creeps up slowly, only while nobody is talking, and ignores spikes.
-        if (rms < floor) floor = Math.max(0.0005, floor * 0.9 + rms * 0.1);
-        else if (rms < floor * 1.5 && !seg?.heard) floor = Math.min(0.02, floor + (rms - floor) * 0.01); // only noise-sized wobble moves it up, never a voice
-        const s = seg;
-        if (s) {
-          if (voiced) s.lastVoice = now;
-          if (!s.heard && voicedMs >= (talking ? 260 : 90)) {
-            s.heard = true;
-            dbgState.current.heardCount++;
-            try { localStorage.setItem("shake_agent_mic_mode", micModeRef.current); } catch { /* */ }
-            if (talking) stopSpeaking();
-            setHearing(true);
-            Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
-          }
-          if (s.heard) {
-            if (now - s.lastVoice > VAD_SILENCE_MS || now - s.startedAt > MAX_UTTERANCE_MS) finish(true);
-          } else if (now - s.startedAt > PREROLL_MS && voicedMs === 0) {
-            finish(false); // nobody spoke: roll the window forward
-          }
+        if (dbgRef.current) dbgRef.current.textContent = `mic ${rms.toFixed(3)} · peak ${dbgState.current.peak.toFixed(3)} · needs ${thr.toFixed(3)} · ${ctx.state} · ${hasSpoken ? "heard you" : "waiting"} · sent ${dbgState.current.sent} · ${dbgState.current.last}`;
+        if (rms > thr) {
+          if (!hasSpoken) { hasSpoken = true; dbgState.current.heardCount++; setHearing(true); Haptics.impact({ style: ImpactStyle.Light }).catch(() => {}); }
+          lastLoud = now;
         }
-        raf = requestAnimationFrame(tick);
-      };
+        if (dbgState.current.peak >= 0.004) setNoSound(false);
+        else if (now - startedAt > 5000) setNoSound(true);
+        if (hasSpoken && now - startedAt > MIN_TURN_MS && now - lastLoud > TURN_SILENCE_MS) finish(true);
+        else if (now - startedAt > MAX_UTTERANCE_MS) finish(hasSpoken);
+        else if (!hasSpoken && now - startedAt > NO_SPEECH_MS) {
+          finish(false);
+          addMsg({ id: msgSeq++, role: "assistant", text: t("agent.noSpeech", "I didn't hear anything. Tap the mic and try again.") });
+          setMicMuted(true);
+        }
+      }, 80);
 
-      liveTeardown.current = () => {
-        alive = false;
-        cancelAnimationFrame(raf);
-        const s = seg;
-        seg = null;
-        if (s) { s.rec.onstop = null; try { if (s.rec.state !== "inactive") s.rec.stop(); } catch { /* */ } }
-        stream.getTracks().forEach((tr) => tr.stop());
-        window.removeEventListener("pointerdown", wake);
-        window.removeEventListener("touchend", wake);
-        ctx.removeEventListener("statechange", onState);
-        try { source.disconnect(); analyser.disconnect(); } catch { /* */ }
-        if (ownCtx) void ctx.close().catch(() => {});
-        setNeedsTap(false);
-        setNoSound(false);
-      };
-      begin();
-      raf = requestAnimationFrame(tick);
+      liveTeardown.current = teardown;
+      turnFinishRef.current = () => finish(true); // the round button: "that's all, send it"
     } catch (e) {
       if (gen !== liveGen.current) return;
       console.error("[agent] mic", e);
@@ -496,11 +454,11 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
     document.addEventListener("visibilitychange", on);
     return () => document.removeEventListener("visibilitychange", on);
   }, []);
-  // Mic is on whenever the panel is open (and the app is in front); it never listens with the panel closed.
+  // The mic only opens when the conversation is on and ONE is neither thinking nor talking; it never listens with the panel closed.
   useEffect(() => {
-    if (open && !micMuted && visible) void startLive();
-    return () => stopLive();
-  }, [open, micMuted, visible, micTry, startLive, stopLive]);
+    if (open && !micMuted && visible && !busy && !speaking && !greeting) void startTurn();
+    return () => { stopLive(); setNoSound(false); };
+  }, [open, micMuted, visible, busy, speaking, greeting, turnN, startTurn, stopLive]);
   useEffect(() => () => { stopSpeaking(); }, []);
 
   // ---- actions (always behind a tap) ----
@@ -720,7 +678,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
               <div className="min-w-0 flex-1">
                 <div className="text-base font-bold text-gray-900">{AGENT_NAME}</div>
                 <div className="flex items-center gap-1.5 truncate text-xs text-gray-500">
-                  {needsTap ? t("agent.tapToWake", "Tap anywhere so I can hear you") : noSound ? t("agent.noSound", "I hear nothing. Check your mic input in your browser or system settings") : hearing ? t("agent.listeningNow", "Listening…") : busy ? t("agent.thinking", "Thinking…") : speaking ? t("agent.talking", "Talking, cut in anytime") : !micMuted ? t("agent.listeningLive", "Listening, just talk") : t("agent.tagline", "Ask me anything about SHAKE")}
+                  {noSound ? t("agent.noSound", "I hear nothing. Check your mic input in your browser or system settings") : hearing ? t("agent.listeningNow", "Listening…") : busy ? t("agent.thinking", "Thinking…") : speaking ? t("agent.talkingNow", "Talking…") : !micMuted ? t("agent.listeningLive", "Listening, just talk") : t("agent.tagline", "Ask me anything about SHAKE")}
                 </div>
               </div>
               <button
@@ -782,14 +740,19 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
                 // engine, which iPhones require). While it is open the pill is a black X: tapping it cuts the conversation.
                 micMuted ? (
                   <button
-                    onClick={() => { unlockAudio(); setMicMuted(false); }}
+                    onClick={() => { unlockAudio(); setMicMuted(false); sayHello(); }}
                     aria-label={t("agent.startTalking", "Start talking")}
                     className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-shake-yellow text-gray-900 shadow-md active:scale-90 transition-transform"
                   ><Mic className="h-5 w-5" /></button>
                 ) : (
                   <button
-                    onClick={() => { setMicMuted(true); stopSpeaking(); }}
-                    aria-label={t("agent.endConversation", "End the conversation")}
+                    onClick={() => {
+                      // Recording: "that's all, send it". ONE talking: skip her and listen. Otherwise: end the conversation.
+                      if (turnFinishRef.current && performance.now() - turnStartedRef.current > 1500) turnFinishRef.current();
+                      else if (speaking) stopSpeaking();
+                      else { setMicMuted(true); stopSpeaking(); }
+                    }}
+                    aria-label={t("agent.sendTurn", "Send what I said")}
                     className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-black text-white shadow-md active:scale-90 transition-transform"
                   >
                     {/* The sound bars of the plan voice note, but only here, in the round button, moving with your voice. */}
