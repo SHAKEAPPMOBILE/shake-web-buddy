@@ -5,7 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Haptics, ImpactStyle, NotificationType } from "@capacitor/haptics";
 import confetti from "canvas-confetti";
-import { MicOff, Send, Volume2, VolumeX, X, Loader2, CalendarDays, MapPin } from "lucide-react";
+import { Mic, Send, Volume2, VolumeX, X, Loader2, CalendarDays, MapPin } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
@@ -371,7 +371,7 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
     } catch (e) {
       if (gen !== liveGen.current) return;
       console.error("[agent] mic", e);
-      addMsg({ id: msgSeq++, role: "assistant", text: t("agent.micBlocked", "I can't use your mic. Allow it for SHAKE in Settings, or just type to me.") });
+      addMsg({ id: msgSeq++, role: "assistant", text: t("agent.micBlocked", "I can't use your mic. Allow it for SHAKE in Settings, then tap the mic again, or just type to me.") });
       setMicMuted(true);
     }
   }, [t, addMsg, getCtx]);
@@ -536,9 +536,8 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
     } else {
       setDrag(null);
       setBubble(null);
-      setMicMuted(false);
+      setMicMuted(true); // the conversation starts when the person taps the mic pill, not on open
       pendingJoinRef.current = null;
-      unlockAudio(); // inside the tap, so iOS lets the mic analyser run
       setOpen(true);
       Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {});
     }
@@ -606,14 +605,9 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
               <ShakeMascot size={44} mood={mood} />
               <div className="min-w-0 flex-1">
                 <div className="text-base font-bold text-gray-900">{AGENT_NAME}</div>
-                <div
-                  className={cn("flex items-center gap-1.5 truncate text-xs text-gray-500", micMuted && "cursor-pointer underline decoration-dotted underline-offset-2")}
-                  onClick={micMuted ? () => { unlockAudio(); setMicMuted(false); } : undefined}
-                  role={micMuted ? "button" : undefined}
-                >
-                  {micMuted && <MicOff className="h-3 w-3 shrink-0" />}
+                <div className="flex items-center gap-1.5 truncate text-xs text-gray-500">
                   {!micMuted && !needsTap && <span ref={levelRef} aria-hidden className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500 transition-transform duration-100" />}
-                  {needsTap ? t("agent.tapToWake", "Tap anywhere so I can hear you") : hearing ? t("agent.listeningNow", "Listening…") : busy ? t("agent.thinking", "Thinking…") : speaking ? t("agent.talking", "Talking, cut in anytime") : !micMuted ? t("agent.listeningLive", "Listening, just talk") : t("agent.micOffTap", "Mic is off, tap to turn it on")}
+                  {needsTap ? t("agent.tapToWake", "Tap anywhere so I can hear you") : hearing ? t("agent.listeningNow", "Listening…") : busy ? t("agent.thinking", "Thinking…") : speaking ? t("agent.talking", "Talking, cut in anytime") : !micMuted ? t("agent.listeningLive", "Listening, just talk") : t("agent.tagline", "Ask me anything about SHAKE")}
                 </div>
               </div>
               <button
@@ -621,12 +615,13 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
                 aria-label={voiceOn ? "Mute voice" : "Unmute voice"}
                 onClick={() => { const v = !voiceOn; setVoiceOn(v); localStorage.setItem(VOICE_KEY, v ? "1" : "0"); if (!v) stopSpeaking(); }}
               >{voiceOn ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}</button>
+              <button className="rounded-full p-2 text-gray-500 active:bg-gray-100" aria-label="Close" onClick={closeConversation}><X className="h-5 w-5" /></button>
             </div>
 
             <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto px-5 py-4" style={{ minHeight: 160 }}>
               {msgs.length === 0 && (
                 <div className="space-y-3">
-                  <p className="text-[15px] text-gray-800">{t("agent.hello", "Hey, I'm {{name}}. Just talk, I'm listening. Ask me what's on, how stuff works, or tell me a plan.", { name: AGENT_NAME })}</p>
+                  <p className="text-[15px] text-gray-800">{t("agent.hello", "Hey, I'm {{name}}. Tap the mic and just talk. Ask me what's on, how stuff works, or tell me a plan.", { name: AGENT_NAME })}</p>
                   <div className="flex flex-wrap gap-2">
                     {suggestions.map((s) => (
                       <button key={s} onClick={() => { addMsg({ id: msgSeq++, role: "user", text: s }); ask({ text: s }); }}
@@ -671,7 +666,7 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
                 <input
                   value={input} onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") sendText(); }}
-                  placeholder={micMuted ? t("agent.placeholderMuted", "Type to me") : t("agent.placeholder", "Just talk, or type")}
+                  placeholder={micMuted ? t("agent.placeholderMuted", "Type, or tap the mic to talk") : t("agent.placeholder", "Just talk, or type")}
                   className="h-12 min-w-0 flex-1 rounded-full bg-gray-100 px-4 text-[15px] text-gray-900 outline-none placeholder:text-gray-400"
                   maxLength={500}
                 />
@@ -679,9 +674,21 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
               {input.trim() ? (
                 <button onClick={sendText} disabled={busy} aria-label="Send" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-black text-white active:scale-95 disabled:opacity-40"><Send className="h-5 w-5" /></button>
               ) : (
-                // One button at a time: the X pill is where the mic button used to be. The conversation is open for as long as
-                // it is there, and tapping it ends the conversation.
-                <button onClick={closeConversation} aria-label={t("agent.endConversation", "End the conversation")} className="flex h-12 shrink-0 items-center justify-center rounded-full bg-black px-6 text-white shadow active:scale-95"><X className="h-5 w-5" /></button>
+                // One pill, two opposite jobs, one at a time. Yellow mic: opens the audio conversation (the tap also wakes the audio
+                // engine, which iPhones require). While it is open the pill is a black X: tapping it cuts the conversation.
+                micMuted ? (
+                  <button
+                    onClick={() => { unlockAudio(); setMicMuted(false); }}
+                    aria-label={t("agent.startTalking", "Start talking")}
+                    className="flex h-12 shrink-0 items-center justify-center rounded-full bg-shake-yellow px-6 text-gray-900 shadow active:scale-95"
+                  ><Mic className="h-5 w-5" /></button>
+                ) : (
+                  <button
+                    onClick={() => { setMicMuted(true); stopSpeaking(); }}
+                    aria-label={t("agent.endConversation", "End the conversation")}
+                    className="flex h-12 shrink-0 items-center justify-center rounded-full bg-black px-6 text-white shadow active:scale-95"
+                  ><X className="h-5 w-5" /></button>
+                )
               )}
             </div>
           </div>
