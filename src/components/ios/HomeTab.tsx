@@ -1125,7 +1125,7 @@ export function HomeTab({ onSelectActivity, onConfirmActivity, showActivities = 
 
       {/* Main content - hidden when carousel is active */}
       <div className={cn(
-        "flex flex-col h-full px-6 text-center pt-[calc(env(safe-area-inset-top,0px)+2rem)] overflow-hidden pb-24 relative",
+        "flex flex-col h-full px-6 text-center pt-[calc(env(safe-area-inset-top,0px)+5.75rem)] overflow-hidden pb-24 relative",
         showActivities && "overflow-hidden"
       )}>
         {/* Welcome Message */}
