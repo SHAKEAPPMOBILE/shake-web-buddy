@@ -680,13 +680,13 @@ export function ShakeAgent({ activeTab, city, hidden, offer, onOfferHandled, onN
                   <button
                     onClick={() => { unlockAudio(); setMicMuted(false); }}
                     aria-label={t("agent.startTalking", "Start talking")}
-                    className="flex h-12 shrink-0 items-center justify-center rounded-full bg-shake-yellow px-6 text-gray-900 shadow active:scale-95"
+                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-shake-yellow text-gray-900 shadow-md active:scale-90 transition-transform"
                   ><Mic className="h-5 w-5" /></button>
                 ) : (
                   <button
                     onClick={() => { setMicMuted(true); stopSpeaking(); }}
                     aria-label={t("agent.endConversation", "End the conversation")}
-                    className="flex h-12 shrink-0 items-center justify-center rounded-full bg-black px-6 text-white shadow active:scale-95"
+                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-black text-white shadow-md active:scale-90 transition-transform"
                   ><X className="h-5 w-5" /></button>
                 )
               )}
