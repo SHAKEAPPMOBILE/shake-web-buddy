@@ -329,8 +329,12 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
   // Small live readout of the voice pipeline (mic level, what it needs, recordings sent, what came back), so a silent
   // failure shows which step stopped. Written straight to the DOM so it costs no re-renders.
   const dbgRef = useRef<HTMLDivElement>(null);
+  // Two ways to open the mic. "processed" (the browser's echo cancel + noise suppression) is what worked before; on some laptops it
+  // squashes a voice to almost nothing, so if the level stays near zero ONE switches itself to "raw" (gain only) and remembers it.
+  const micModeRef = useRef<"processed" | "raw">((() => { try { return localStorage.getItem("shake_agent_mic_mode") === "raw" ? "raw" : "processed"; } catch { return "processed"; } })());
+  const [micTry, setMicTry] = useState(0);
   const wavesRef = useRef<HTMLDivElement>(null);
-  const dbgState = useRef({ sent: 0, last: "-", peak: 0, heardCount: 0 });
+  const dbgState = useRef({ sent: 0, last: "-", peak: 0, heardCount: 0, track: "" });
   const getCtx = useCallback(() => {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!audioCtxRef.current || audioCtxRef.current.state === "closed") audioCtxRef.current = new Ctx();
@@ -347,7 +351,9 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
     if (liveTeardown.current) return;
     const gen = ++liveGen.current;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: micModeRef.current === "raw"
+        ? { echoCancellation: false, noiseSuppression: false, autoGainControl: true }
+        : { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       if (gen !== liveGen.current) { stream.getTracks().forEach((tr) => tr.stop()); return; }
       // Exactly what worked before: a fresh audio engine made right after the mic permission. Only if the browser leaves it
       // asleep (iPhones do that outside a tap) do we fall back to the one woken inside the person's tap.
@@ -361,6 +367,8 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
       analyser.fftSize = 1024;
       const source = ctx.createMediaStreamSource(stream);
       source.connect(analyser);
+      const track = stream.getAudioTracks()[0];
+      dbgState.current.track = track ? `${(track.label || "no label").slice(0, 28)} · ${track.muted ? "MUTED" : "live"} · ${track.readyState}` : "no track";
       // Still asleep (the tap that woke it was too long ago)? Wake it on the very next touch and keep trying meanwhile.
       const wake = () => { void ctx.resume().catch(() => {}); };
       const onState = () => setNeedsTap(ctx.state !== "running");
@@ -378,6 +386,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
       let floor = 0.002, voicedMs = 0, lastTick = performance.now(), lastWake = 0;
       const liveSince = performance.now();
       let heardAnything = false;
+      dbgState.current.peak = 0;
 
       const begin = () => {
         const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
@@ -414,6 +423,12 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
         const rms = Math.sqrt(sum / buf.length);
         if (rms > dbgState.current.peak) dbgState.current.peak = rms;
         if (ctx.state !== "running" && now - lastWake > 1000) { lastWake = now; void ctx.resume().catch(() => {}); }
+        if (micModeRef.current === "processed" && now - liveSince > 4500 && dbgState.current.peak < 0.02) {
+          micModeRef.current = "raw";
+          dbgState.current.last = "level too low, switching to raw mic";
+          setMicTry((n) => n + 1);
+          return; // this stream is being replaced; the effect starts a new one
+        }
         if (rms > 0.004 && !heardAnything) { heardAnything = true; setNoSound(false); }
         else if (!heardAnything && now - liveSince > 5000) setNoSound(true);
         if (wavesRef.current) {
@@ -424,8 +439,8 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
         }
         const talking = speakingRef.current;
         // While ONE is talking her own voice can leak into the mic, so cutting in takes a clearly louder, longer voice.
-        const thr = Math.max(floor * (talking ? 5 : 2), talking ? 0.045 : 0.0015);
-        if (dbgRef.current) dbgRef.current.textContent = `mic ${rms.toFixed(3)} · peak ${dbgState.current.peak.toFixed(3)} · needs ${thr.toFixed(3)} · ${ctx.state} · ${seg?.heard ? "hearing" : "waiting"} · voice ${dbgState.current.heardCount}x · sent ${dbgState.current.sent} · ${dbgState.current.last}`;
+        const thr = Math.max(floor * (talking ? 5 : 2), talking ? (micModeRef.current === "raw" ? 0.12 : 0.045) : 0.0015);
+        if (dbgRef.current) dbgRef.current.textContent = `mic ${rms.toFixed(3)} · peak ${dbgState.current.peak.toFixed(3)} · needs ${thr.toFixed(3)} · ${ctx.state} · ${seg?.heard ? "hearing" : "waiting"} · voice ${dbgState.current.heardCount}x · ${micModeRef.current} · ${dbgState.current.track} · sent ${dbgState.current.sent} · ${dbgState.current.last}`;
         const voiced = rms > thr;
         voicedMs = voiced ? voicedMs + dt : Math.max(0, voicedMs - dt * 2);
         // The floor drops to the room's quiet quickly and creeps up slowly, only while nobody is talking, and ignores spikes.
@@ -437,6 +452,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
           if (!s.heard && voicedMs >= (talking ? 260 : 90)) {
             s.heard = true;
             dbgState.current.heardCount++;
+            try { localStorage.setItem("shake_agent_mic_mode", micModeRef.current); } catch { /* */ }
             if (talking) stopSpeaking();
             setHearing(true);
             Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
@@ -484,7 +500,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
   useEffect(() => {
     if (open && !micMuted && visible) void startLive();
     return () => stopLive();
-  }, [open, micMuted, visible, startLive, stopLive]);
+  }, [open, micMuted, visible, micTry, startLive, stopLive]);
   useEffect(() => () => { stopSpeaking(); }, []);
 
   // ---- actions (always behind a tap) ----
