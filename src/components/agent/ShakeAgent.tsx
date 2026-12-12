@@ -91,6 +91,10 @@ function pageGuide(page: AgentPage, t: (k: string, d: string) => string): { hell
   }
 }
 const TOP_GAP = 10; // px under the safe area
+// Screens whose top centre is taken (the plan composer's step icons): he waits in the top right corner there, and goes back
+// to the centre on every other page. A spot the person dragged him to still wins everywhere.
+const RIGHT_ANCHORED: AgentPage[] = ["propose-plan"];
+const SIDE_GAP = 14;
 const DEFAULT_Y_GUESS = 64; // only for deciding which side the speech bubble opens on
 const SPOT_KEY = "shake_agent_spot_v2"; // v2: v1 stored bottom-corner spots, which no longer apply
 const VOICE_KEY = "shake_agent_voice_v1";
@@ -151,7 +155,8 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
   const clampX = (x: number) => Math.min(Math.max(8, x), vw - size - 8);
   const clampY = (y: number) => Math.min(Math.max(8, y), vh - size - 70);
   // Numbers are only for dragging and for choosing the bubble side; the default spot is placed with CSS so it respects the notch.
-  const pos = drag ?? (pinned ? { x: clampX(pinned.x), y: clampY(pinned.y) } : { x: (vw - size) / 2, y: DEFAULT_Y_GUESS });
+  const rightAnchored = RIGHT_ANCHORED.includes(page);
+  const pos = drag ?? (pinned ? { x: clampX(pinned.x), y: clampY(pinned.y) } : { x: rightAnchored ? vw - size - SIDE_GAP : (vw - size) / 2, y: DEFAULT_Y_GUESS });
 
   // ---- conversation ----
   const [open, setOpen] = useState(false);
@@ -258,6 +263,13 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
       const heard: string = payload.audio ? (data?.transcript ?? "") : (payload.text ?? "");
+      if (payload.audio) {
+        dbgState.current.last = heard ? `heard "${heard.slice(0, 28)}"` : "server heard no words";
+        // The mic is always on, so no "didn't catch that" for every cough, but never fail without a word: say it once.
+        if (!heard && msgsRef.current[msgsRef.current.length - 1]?.text !== t("agent.missed", "I didn't catch that, say it again?")) {
+          addMsg({ id: msgSeq++, role: "assistant", text: t("agent.missed", "I didn't catch that, say it again?") });
+        }
+      }
       if (payload.audio && heard) addMsg({ id: msgSeq++, role: "user", text: heard });
       // A join that already happened is always shown, even if they spoke again meanwhile.
       const dropped = !data?.joined && (supersededRef.current || queueRef.current.length > 0);
@@ -279,6 +291,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
       for (const a of auto) void runActionRef.current?.(a);
     } catch (e) {
       console.error("[agent]", e);
+      dbgState.current.last = `error: ${(e as Error)?.message?.slice(0, 40) ?? "unknown"}`;
       addMsg({ id: msgSeq++, role: "assistant", text: t("agent.error", "Oops, glitch on my side. Try again?") });
     } finally {
       inflightRef.current = false;
@@ -314,6 +327,10 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
   // The browser gave us a mic but nothing but silence comes out of it (wrong input device, muted, or the OS blocking it).
   const [noSound, setNoSound] = useState(false);
   const levelRef = useRef<HTMLSpanElement>(null);
+  // Small live readout of the voice pipeline (mic level, what it needs, recordings sent, what came back), so a silent
+  // failure shows which step stopped. Written straight to the DOM so it costs no re-renders.
+  const dbgRef = useRef<HTMLDivElement>(null);
+  const dbgState = useRef({ sent: 0, last: "-" });
   const getCtx = useCallback(() => {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!audioCtxRef.current || audioCtxRef.current.state === "closed") audioCtxRef.current = new Ctx();
@@ -365,7 +382,9 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
         s.rec.onstop = async () => {
           if (!send) return;
           const blob = new Blob(s.chunks, { type: s.rec.mimeType || mimeType || "audio/webm" });
-          if (blob.size < 1200) return;
+          if (blob.size < 1200) { dbgState.current.last = `too short (${blob.size}B)`; return; }
+          dbgState.current.sent++;
+          dbgState.current.last = `sent ${Math.round(blob.size / 1024)}KB`;
           void askRef.current?.({ audio: { base64: await blobToBase64(blob), mime: blob.type } });
         };
         try { if (s.rec.state !== "inactive") s.rec.stop(); } catch { /* */ }
@@ -390,6 +409,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
         const talking = speakingRef.current;
         // While ONE is talking her own voice can leak into the mic, so cutting in takes a clearly louder, longer voice.
         const thr = Math.max(floor * (talking ? 5 : 2.5), talking ? 0.045 : 0.008);
+        if (dbgRef.current) dbgRef.current.textContent = `mic ${rms.toFixed(3)} · needs ${thr.toFixed(3)} · ${ctx.state} · ${seg?.heard ? "hearing" : "waiting"} · sent ${dbgState.current.sent} · ${dbgState.current.last}`;
         const voiced = rms > thr;
         voicedMs = voiced ? voicedMs + dt : Math.max(0, voicedMs - dt * 2);
         if (!voiced && !seg?.heard && calibN >= 20) floor = Math.min(0.02, floor * 0.98 + rms * 0.02);
@@ -619,7 +639,9 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
           ref={wrapRef}
           className="fixed z-[55] touch-none select-none"
           style={centred
-            ? { left: "50%", marginLeft: -size / 2, top: `calc(env(safe-area-inset-top, 0px) + ${TOP_GAP}px)`, width: size }
+            ? (rightAnchored
+                ? { right: SIDE_GAP, top: `calc(env(safe-area-inset-top, 0px) + ${TOP_GAP}px)`, width: size }
+                : { left: "50%", marginLeft: -size / 2, top: `calc(env(safe-area-inset-top, 0px) + ${TOP_GAP}px)`, width: size })
             : { left: pos.x, top: pos.y, width: size, transition: drag ? "none" : "left .55s cubic-bezier(.3,1.3,.5,1), top .55s cubic-bezier(.3,1.3,.5,1)" }}
         >
           {bubble && (
@@ -627,7 +649,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
               className={cn(
                 "absolute w-64 rounded-2xl bg-white p-3 text-sm text-gray-900 shadow-xl ring-1 ring-black/5",
                 bubbleBelow ? "top-full mt-2" : "bottom-full mb-2",
-                centred ? "left-1/2 -translate-x-1/2" : onRight ? "right-0" : "left-0",
+                centred && !rightAnchored ? "left-1/2 -translate-x-1/2" : onRight ? "right-0" : "left-0",
               )}
               onPointerDown={(e) => e.stopPropagation()}
             >
@@ -709,6 +731,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
               {busy && <div className="flex items-center gap-2 text-sm text-gray-500"><Loader2 className="h-4 w-4 animate-spin" />{t("agent.thinking", "Thinking…")}</div>}
             </div>
 
+            {!micMuted && <div ref={dbgRef} className="px-5 pt-1 text-[10px] leading-tight text-gray-400" aria-hidden />}
             <div className="flex items-center gap-2 px-4 pt-1">
               {hearing ? (
                 // Same bouncing bars the app shows whenever it is listening (plan voice notes).
