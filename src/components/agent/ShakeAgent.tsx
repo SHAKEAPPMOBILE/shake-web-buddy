@@ -326,10 +326,10 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
   const [needsTap, setNeedsTap] = useState(false);
   // The browser gave us a mic but nothing but silence comes out of it (wrong input device, muted, or the OS blocking it).
   const [noSound, setNoSound] = useState(false);
-  const levelRef = useRef<HTMLSpanElement>(null);
   // Small live readout of the voice pipeline (mic level, what it needs, recordings sent, what came back), so a silent
   // failure shows which step stopped. Written straight to the DOM so it costs no re-renders.
   const dbgRef = useRef<HTMLDivElement>(null);
+  const wavesRef = useRef<HTMLDivElement>(null);
   const dbgState = useRef({ sent: 0, last: "-" });
   const getCtx = useCallback(() => {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -350,6 +350,12 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
       analyser.fftSize = 1024;
       const source = ctx.createMediaStreamSource(stream);
       source.connect(analyser);
+      // Safari (and sometimes Chrome) only feed an analyser that sits in a graph that reaches the speakers; otherwise it reads
+      // pure silence. A zero-volume path keeps it live without playing anything back.
+      const mute = ctx.createGain();
+      mute.gain.value = 0;
+      analyser.connect(mute);
+      mute.connect(ctx.destination);
       // Still asleep (the tap that woke it was too long ago)? Wake it on the very next touch and keep trying meanwhile.
       const wake = () => { void ctx.resume().catch(() => {}); };
       const onState = () => setNeedsTap(ctx.state !== "running");
@@ -404,7 +410,12 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
         if (ctx.state !== "running" && now - lastWake > 1000) { lastWake = now; void ctx.resume().catch(() => {}); }
         if (rms > 0.004 && !heardAnything) { heardAnything = true; setNoSound(false); }
         else if (!heardAnything && now - liveSince > 5000) setNoSound(true);
-        if (levelRef.current) levelRef.current.style.transform = `scale(${(1 + Math.min(1, rms / 0.06) * 1.6).toFixed(2)})`;
+        if (wavesRef.current) {
+          const lvl = Math.min(1, rms / 0.05);
+          const bars = wavesRef.current.children;
+          const f = [0.55, 0.85, 1, 0.8, 0.5];
+          for (let i = 0; i < bars.length; i++) (bars[i] as HTMLElement).style.height = `${(4 + lvl * 18 * f[i % f.length]).toFixed(0)}px`;
+        }
         if (calibN < 20) { calib += rms; calibN++; floor = Math.min(0.02, Math.max(0.003, calib / calibN)); }
         const talking = speakingRef.current;
         // While ONE is talking her own voice can leak into the mic, so cutting in takes a clearly louder, longer voice.
@@ -441,7 +452,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
         window.removeEventListener("pointerdown", wake);
         window.removeEventListener("touchend", wake);
         ctx.removeEventListener("statechange", onState);
-        try { source.disconnect(); analyser.disconnect(); } catch { /* */ }
+        try { source.disconnect(); analyser.disconnect(); mute.disconnect(); } catch { /* */ }
         setNeedsTap(false);
         setNoSound(false);
       };
@@ -684,7 +695,6 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
               <div className="min-w-0 flex-1">
                 <div className="text-base font-bold text-gray-900">{AGENT_NAME}</div>
                 <div className="flex items-center gap-1.5 truncate text-xs text-gray-500">
-                  {!micMuted && !needsTap && <span ref={levelRef} aria-hidden className={cn("inline-block h-2 w-2 shrink-0 rounded-full transition-transform duration-100", noSound ? "bg-red-500" : "bg-emerald-500")} />}
                   {needsTap ? t("agent.tapToWake", "Tap anywhere so I can hear you") : noSound ? t("agent.noSound", "I hear nothing. Check your mic input in your browser or system settings") : hearing ? t("agent.listeningNow", "Listening…") : busy ? t("agent.thinking", "Thinking…") : speaking ? t("agent.talking", "Talking, cut in anytime") : !micMuted ? t("agent.listeningLive", "Listening, just talk") : t("agent.tagline", "Ask me anything about SHAKE")}
                 </div>
               </div>
@@ -733,23 +743,13 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
 
             {!micMuted && <div ref={dbgRef} className="px-5 pt-1 text-[10px] leading-tight text-gray-400" aria-hidden />}
             <div className="flex items-center gap-2 px-4 pt-1">
-              {hearing ? (
-                // Same bouncing bars the app shows whenever it is listening (plan voice notes).
-                <div className="flex h-12 min-w-0 flex-1 items-center justify-center gap-[3px] rounded-full bg-gray-100 px-4" aria-label={t("agent.listeningShort", "Listening")}>
-                  {Array.from({ length: 22 }).map((_, i) => (
-                    <span key={i} className="w-[3px] rounded-full bg-gray-900" style={{ height: 6, animation: `oneWave ${0.7 + (i % 5) * 0.12}s ease-in-out ${(i % 7) * 0.09}s infinite` }} />
-                  ))}
-                  <style>{`@keyframes oneWave { 0%, 100% { height: 5px; } 50% { height: 26px; } }`}</style>
-                </div>
-              ) : (
-                <input
-                  value={input} onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") sendText(); }}
-                  placeholder={micMuted ? t("agent.placeholderMuted", "Type, or tap the mic to talk") : t("agent.placeholder", "Just talk, or type")}
-                  className="h-12 min-w-0 flex-1 rounded-full bg-gray-100 px-4 text-[15px] text-gray-900 outline-none placeholder:text-gray-400"
-                  maxLength={500}
-                />
-              )}
+              <input
+                value={input} onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") sendText(); }}
+                placeholder={micMuted ? t("agent.placeholderMuted", "Type, or tap the mic to talk") : t("agent.placeholder", "Just talk, or type")}
+                className="h-12 min-w-0 flex-1 rounded-full bg-gray-100 px-4 text-[15px] text-gray-900 outline-none placeholder:text-gray-400"
+                maxLength={500}
+              />
               {input.trim() ? (
                 <button onClick={sendText} disabled={busy} aria-label="Send" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-black text-white active:scale-95 disabled:opacity-40"><Send className="h-5 w-5" /></button>
               ) : (
@@ -766,7 +766,12 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
                     onClick={() => { setMicMuted(true); stopSpeaking(); }}
                     aria-label={t("agent.endConversation", "End the conversation")}
                     className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-black text-white shadow-md active:scale-90 transition-transform"
-                  ><X className="h-5 w-5" /></button>
+                  >
+                    {/* The sound bars of the plan voice note, but only here, in the round button, moving with your voice. */}
+                    <div ref={wavesRef} className="flex h-6 items-center justify-center gap-[3px]" aria-hidden>
+                      {[0, 1, 2, 3, 4].map((i) => <span key={i} className="w-[3px] rounded-full bg-white transition-[height] duration-100" style={{ height: 4 }} />)}
+                    </div>
+                  </button>
                 )
               )}
             </div>
