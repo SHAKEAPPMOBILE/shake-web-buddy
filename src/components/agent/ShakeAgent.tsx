@@ -311,6 +311,8 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
   // await, stays "suspended" and reads pure silence, which is exactly "nothing was being listened".
   const audioCtxRef = useRef<AudioContext | null>(null);
   const [needsTap, setNeedsTap] = useState(false);
+  // The browser gave us a mic but nothing but silence comes out of it (wrong input device, muted, or the OS blocking it).
+  const [noSound, setNoSound] = useState(false);
   const levelRef = useRef<HTMLSpanElement>(null);
   const getCtx = useCallback(() => {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -346,6 +348,8 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
       let seg: Seg | null = null;
       let raf = 0;
       let floor = 0.006, calib = 0, calibN = 0, voicedMs = 0, lastTick = performance.now(), lastWake = 0;
+      const liveSince = performance.now();
+      let heardAnything = false;
 
       const begin = () => {
         const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
@@ -379,11 +383,13 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
         for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
         const rms = Math.sqrt(sum / buf.length);
         if (ctx.state !== "running" && now - lastWake > 1000) { lastWake = now; void ctx.resume().catch(() => {}); }
+        if (rms > 0.004 && !heardAnything) { heardAnything = true; setNoSound(false); }
+        else if (!heardAnything && now - liveSince > 5000) setNoSound(true);
         if (levelRef.current) levelRef.current.style.transform = `scale(${(1 + Math.min(1, rms / 0.06) * 1.6).toFixed(2)})`;
         if (calibN < 20) { calib += rms; calibN++; floor = Math.min(0.02, Math.max(0.003, calib / calibN)); }
         const talking = speakingRef.current;
         // While ONE is talking her own voice can leak into the mic, so cutting in takes a clearly louder, longer voice.
-        const thr = Math.max(floor * (talking ? 5 : 2.5), talking ? 0.045 : 0.012);
+        const thr = Math.max(floor * (talking ? 5 : 2.5), talking ? 0.045 : 0.008);
         const voiced = rms > thr;
         voicedMs = voiced ? voicedMs + dt : Math.max(0, voicedMs - dt * 2);
         if (!voiced && !seg?.heard && calibN >= 20) floor = Math.min(0.02, floor * 0.98 + rms * 0.02);
@@ -417,6 +423,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
         ctx.removeEventListener("statechange", onState);
         try { source.disconnect(); analyser.disconnect(); } catch { /* */ }
         setNeedsTap(false);
+        setNoSound(false);
       };
       begin();
       raf = requestAnimationFrame(tick);
@@ -655,8 +662,8 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
               <div className="min-w-0 flex-1">
                 <div className="text-base font-bold text-gray-900">{AGENT_NAME}</div>
                 <div className="flex items-center gap-1.5 truncate text-xs text-gray-500">
-                  {!micMuted && !needsTap && <span ref={levelRef} aria-hidden className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500 transition-transform duration-100" />}
-                  {needsTap ? t("agent.tapToWake", "Tap anywhere so I can hear you") : hearing ? t("agent.listeningNow", "Listening…") : busy ? t("agent.thinking", "Thinking…") : speaking ? t("agent.talking", "Talking, cut in anytime") : !micMuted ? t("agent.listeningLive", "Listening, just talk") : t("agent.tagline", "Ask me anything about SHAKE")}
+                  {!micMuted && !needsTap && <span ref={levelRef} aria-hidden className={cn("inline-block h-2 w-2 shrink-0 rounded-full transition-transform duration-100", noSound ? "bg-red-500" : "bg-emerald-500")} />}
+                  {needsTap ? t("agent.tapToWake", "Tap anywhere so I can hear you") : noSound ? t("agent.noSound", "I hear nothing. Check your mic input in your browser or system settings") : hearing ? t("agent.listeningNow", "Listening…") : busy ? t("agent.thinking", "Thinking…") : speaking ? t("agent.talking", "Talking, cut in anytime") : !micMuted ? t("agent.listeningLive", "Listening, just talk") : t("agent.tagline", "Ask me anything about SHAKE")}
                 </div>
               </div>
               <button
