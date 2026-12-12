@@ -9,6 +9,7 @@ import { Mic, Send, Volume2, VolumeX, X, Loader2, CalendarDays, MapPin } from "l
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
+import { AgentEventSheet } from "@/components/agent/AgentEventSheet";
 import { getActivityById } from "@/data/activityTypes";
 import { ShakeMascot, type MascotMood } from "./ShakeMascot";
 import { openAppStore } from "@/lib/appStoreLinks";
@@ -98,6 +99,15 @@ const SIDE_GAP = 14;
 const DEFAULT_Y_GUESS = 64; // only for deciding which side the speech bubble opens on
 const SPOT_KEY = "shake_agent_spot_v2"; // v2: v1 stored bottom-corner spots, which no longer apply
 const VOICE_KEY = "shake_agent_voice_v1";
+// 0.1 s of silence as a WAV, used only to unlock sound inside a tap.
+const SILENT_WAV = (() => {
+  const n = 800, b = new Uint8Array(44 + n * 2), v = new DataView(b.buffer);
+  const w = (o: number, str: string) => { for (let i = 0; i < str.length; i++) b[o + i] = str.charCodeAt(i); };
+  w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
+  let bin = ""; for (let i = 0; i < b.length; i++) bin += String.fromCharCode(b[i]);
+  return `data:audio/wav;base64,${btoa(bin)}`;
+})();
 const MAX_UTTERANCE_MS = 25000;
 const TURN_SILENCE_MS = 1500; // quiet this long after you spoke = done talking (same as the plan voice note)
 const NO_SPEECH_MS = 12000; // nobody spoke at all: stop listening instead of sitting there
@@ -166,6 +176,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
   const [busy, setBusy] = useState(false);
   const [hearing, setHearing] = useState(false);
   const [greeting, setGreeting] = useState(false);
+  const [eventSheet, setEventSheet] = useState<string | null>(null);
   const [micMuted, setMicMuted] = useState(false);
   const [visible, setVisible] = useState(() => !document.hidden);
   const [speaking, setSpeaking] = useState(false);
@@ -207,17 +218,33 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
   const clean = (x: string) => x.replace(/[\p{Extended_Pictographic}\u200d\ufe0f]/gu, "").replace(/\s*[\u2014\u2013]\s*/g, ", ").replace(/\s{2,}/g, " ").trim();
 
   // Natural voice from the server when we have it; otherwise the device voice (best one available, no emojis).
+  const speakWatchdog = useRef<number | undefined>(undefined);
   const playAudio = useCallback((base64: string, onDone?: () => void) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(speakWatchdog.current);
+      setSpeaking(false);
+      onDone?.();
+    };
     try {
-      audioRef.current?.pause();
-      const a = new Audio(`data:audio/mpeg;base64,${base64}`);
+      // The same element every time: iPhones only allow sound from an element that was started inside a tap (see unlockAudio).
+      const a = audioRef.current ?? new Audio();
       audioRef.current = a;
+      a.pause();
+      a.onended = finish; a.onerror = finish; a.onpause = null; a.onplay = null;
+      a.src = `data:audio/mpeg;base64,${base64}`;
       setSpeaking(true);
-      a.onplay = () => setSpeaking(true);
-      a.onended = () => { setSpeaking(false); onDone?.(); };
-      a.onerror = () => { setSpeaking(false); onDone?.(); };
-      void a.play().catch(() => { setSpeaking(false); onDone?.(); });
-    } catch { setSpeaking(false); onDone?.(); }
+      // Never stay "talking" for ever: if sound never starts, or never reports the end, give the mic back.
+      window.clearTimeout(speakWatchdog.current);
+      speakWatchdog.current = window.setTimeout(finish, 45000);
+      void a.play().then(() => {
+        window.clearTimeout(speakWatchdog.current);
+        const len = Number.isFinite(a.duration) && a.duration > 0 ? a.duration * 1000 : 20000;
+        speakWatchdog.current = window.setTimeout(finish, len + 4000);
+      }).catch(() => finish());
+    } catch { finish(); }
   }, []);
 
   const speak = useCallback((raw: string, onDone?: () => void) => {
@@ -232,15 +259,20 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
       const best = voices.find((v) => /premium|enhanced|natural|neural/i.test(v.name)) ?? voices.find((v) => /samantha|ava|allison|google/i.test(v.name)) ?? voices[0];
       if (best) u.voice = best;
       u.pitch = 1.05; u.rate = 1.05;
+      let done = false;
+      const finish = () => { if (done) return; done = true; window.clearTimeout(speakWatchdog.current); setSpeaking(false); onDone?.(); };
       u.onstart = () => setSpeaking(true);
-      u.onend = () => { setSpeaking(false); onDone?.(); };
-      u.onerror = () => { setSpeaking(false); onDone?.(); };
+      u.onend = finish;
+      u.onerror = finish;
       setSpeaking(true); // flagged at once so the mic does not open in the gap before her voice starts
+      // Safari sometimes never fires the end event: don't let that freeze the conversation.
+      window.clearTimeout(speakWatchdog.current);
+      speakWatchdog.current = window.setTimeout(finish, Math.min(40000, 3000 + text.length * 90));
       window.speechSynthesis.speak(u);
     } catch { setSpeaking(false); onDone?.(); }
   }, [voiceOn, i18n.language]);
 
-  const stopSpeaking = () => { try { window.speechSynthesis?.cancel(); audioRef.current?.pause(); } catch { /* */ } setSpeaking(false); };
+  const stopSpeaking = () => { window.clearTimeout(speakWatchdog.current); try { window.speechSynthesis?.cancel(); audioRef.current?.pause(); } catch { /* */ } setSpeaking(false); };
 
   useEffect(() => { speakingRef.current = speaking; }, [speaking]);
   const addMsg = useCallback((m: Msg) => { msgsRef.current = [...msgsRef.current, m]; setMsgs(msgsRef.current); }, []);
@@ -257,13 +289,14 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
     stopSpeaking();
     const history = msgsRef.current.slice(-8).map((m) => ({ role: m.role, content: m.text }));
     try {
-      const { data, error } = await supabase.functions.invoke("shake-agent", {
+      const call = supabase.functions.invoke("shake-agent", {
         body: {
           want_audio: voiceOn && !!payload.audio,
           text: payload.text, audio_base64: payload.audio?.base64, mime_type: payload.audio?.mime, history, pending_join: pendingJoinRef.current,
           context: { city: city ?? "", tab: page, lang: i18n.language, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, now: localNowString(), name: (user?.user_metadata?.name ?? user?.user_metadata?.full_name ?? "").toString().split(" ")[0] },
         },
       });
+      const { data, error } = await Promise.race([call, new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 40000))]);
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
       const heard: string = payload.audio ? (data?.transcript ?? "") : (payload.text ?? "");
@@ -338,6 +371,14 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
     return audioCtxRef.current;
   }, []);
   const unlockAudio = useCallback(() => {
+    // Start a silent sound on the element ONE's replies use, inside this tap. Without it iPhone Safari blocks her answer (it
+    // arrives seconds later, outside any tap) and she looks frozen.
+    try {
+      const a = audioRef.current ?? new Audio();
+      audioRef.current = a;
+      a.src = SILENT_WAV;
+      void a.play().catch(() => {});
+    } catch { /* */ }
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     if (!ios) return;
     try { void getCtx().resume().catch(() => {}); } catch { /* */ }
@@ -634,7 +675,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
   const onRight = pos.x + size / 2 > vw / 2;
   const centred = !drag && !pinned;
   const bubbleBelow = pos.y < vh / 2;
-  const closeConversation = () => { setOpen(false); stopSpeaking(); };
+  const closeConversation = () => { setOpen(false); setEventSheet(null); stopSpeaking(); };
 
   return (
     <>
@@ -717,7 +758,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
                   <div className={cn("max-w-[86%] rounded-2xl px-4 py-2.5 text-[15px] leading-snug", m.role === "user" ? "bg-black text-white" : "bg-gray-100 text-gray-900")}>{m.text}</div>
                   {m.cards?.map((c) => (
                     <button key={c.kind + c.id}
-                      onClick={() => { if (c.kind === "plan") { setOpen(false); navigate(`/invite/${encodeURIComponent(c.id)}`); } else if (c.url) window.open(c.url, "_blank", "noopener"); }}
+                      onClick={() => { if (c.kind === "plan") { setOpen(false); navigate(`/invite/${encodeURIComponent(c.id)}`); } else setEventSheet(c.id); }}
                       className="flex w-full max-w-[92%] items-center gap-3 rounded-2xl bg-white p-2 text-left shadow-sm ring-1 ring-gray-200 active:scale-[.98]">
                       {c.image ? <img src={c.image} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" /> : <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-200 to-violet-200 text-xl">{c.kind === "plan" ? "🎉" : "🎟️"}</div>}
                       <div className="min-w-0">
@@ -774,6 +815,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
               )}
             </div>
           </div>
+          {eventSheet && <AgentEventSheet eventId={eventSheet} onClose={() => setEventSheet(null)} onCloseAgent={closeConversation} />}
         </div>
       )}
     </>
