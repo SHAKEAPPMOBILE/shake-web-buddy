@@ -336,26 +336,31 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
     if (!audioCtxRef.current || audioCtxRef.current.state === "closed") audioCtxRef.current = new Ctx();
     return audioCtxRef.current;
   }, []);
-  const unlockAudio = useCallback(() => { try { void getCtx().resume().catch(() => {}); } catch { /* */ } }, [getCtx]);
+  // Only iPhones and iPads need the engine woken inside the tap; everywhere else a pre-made one is just one more thing in the way.
+  const unlockAudio = useCallback(() => {
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    if (!ios) return;
+    try { void getCtx().resume().catch(() => {}); } catch { /* */ }
+  }, [getCtx]);
 
   const startLive = useCallback(async () => {
     if (liveTeardown.current) return;
     const gen = ++liveGen.current;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true } });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       if (gen !== liveGen.current) { stream.getTracks().forEach((tr) => tr.stop()); return; }
-      const ctx = getCtx();
-      void ctx.resume().catch(() => {});
+      // Exactly what worked before: a fresh audio engine made right after the mic permission. Only if the browser leaves it
+      // asleep (iPhones do that outside a tap) do we fall back to the one woken inside the person's tap.
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      let ctx = new Ctx();
+      try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 300))]); } catch { /* */ }
+      if (gen !== liveGen.current) { void ctx.close().catch(() => {}); stream.getTracks().forEach((tr) => tr.stop()); return; }
+      if (ctx.state !== "running") { void ctx.close().catch(() => {}); ctx = getCtx(); void ctx.resume().catch(() => {}); }
+      const ownCtx = ctx !== audioCtxRef.current;
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 1024;
       const source = ctx.createMediaStreamSource(stream);
       source.connect(analyser);
-      // Safari (and sometimes Chrome) only feed an analyser that sits in a graph that reaches the speakers; otherwise it reads
-      // pure silence. A zero-volume path keeps it live without playing anything back.
-      const mute = ctx.createGain();
-      mute.gain.value = 0;
-      analyser.connect(mute);
-      mute.connect(ctx.destination);
       // Still asleep (the tap that woke it was too long ago)? Wake it on the very next touch and keep trying meanwhile.
       const wake = () => { void ctx.resume().catch(() => {}); };
       const onState = () => setNeedsTap(ctx.state !== "running");
@@ -455,7 +460,8 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
         window.removeEventListener("pointerdown", wake);
         window.removeEventListener("touchend", wake);
         ctx.removeEventListener("statechange", onState);
-        try { source.disconnect(); analyser.disconnect(); mute.disconnect(); } catch { /* */ }
+        try { source.disconnect(); analyser.disconnect(); } catch { /* */ }
+        if (ownCtx) void ctx.close().catch(() => {});
         setNeedsTap(false);
         setNoSound(false);
       };
