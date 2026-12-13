@@ -4,6 +4,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "@/lib/app-toast";
 import { getNextOccurrenceDate, joinCutoffIso } from "@/data/activityTypes";
 import { findOrCreateOpenGroup } from "@/lib/activityGroups";
+import { membershipAllows } from "@/lib/membership";
 
 interface ActivityJoin {
   id: string;
@@ -85,6 +86,11 @@ export function useActivityJoins(city: string) {
       toast.info("You've already joined this activity today!");
       setIsLoading(false);
       return { success: true, isNewJoin: false }; // Already joined, no animation
+    }
+
+    if (!(await membershipAllows())) {
+      setIsLoading(false);
+      return { success: false, isNewJoin: false };
     }
 
     // Insert new join — expires 24 h after end of the activity's scheduled day

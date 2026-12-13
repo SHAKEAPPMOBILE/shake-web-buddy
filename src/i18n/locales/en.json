@@ -1272,5 +1272,26 @@
     "hours": "hours",
     "min": "min",
     "sec": "sec"
+  },
+  "membership": {
+    "titleDue": "Your free time was on us",
+    "titleFree": "Free until {{date}}",
+    "body": "SHAKE is {{price}} a month. It pays for the servers that keep your plans and chats running.",
+    "bodyFree": "After that SHAKE is {{price}} a month. It pays for the servers that keep your plans and chats running.",
+    "join": "Join Dinners, Brunches and plans",
+    "create": "Make your own plans",
+    "free": "Browsing and your chats stay free",
+    "cta": "Keep SHAKE for {{price}}/month",
+    "notNow": "Not now",
+    "terms": "Auto-renewing monthly subscription. Payment is charged to your Apple ID and renews each month at {{price}} unless you cancel at least 24 hours before the period ends. Manage it in your Apple ID settings.",
+    "restore": "Restore",
+    "termsLink": "Terms of Use",
+    "privacyLink": "Privacy Policy",
+    "thanks": "Thank you. You're a member.",
+    "failed": "The purchase did not go through. You have not been charged.",
+    "nothing": "No active membership found.",
+    "row": "SHAKE membership",
+    "rowActive": "Active. Thank you.",
+    "rowDue": "{{price}} a month"
   }
 }

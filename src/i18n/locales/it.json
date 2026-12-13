@@ -1257,5 +1257,26 @@
     "hours": "ore",
     "min": "min",
     "sec": "sec"
+  },
+  "membership": {
+    "titleDue": "Il periodo gratuito era offerto da noi",
+    "titleFree": "Gratis fino al {{date}}",
+    "body": "SHAKE costa {{price}} al mese. Serve a pagare i server che fanno funzionare i tuoi piani e le chat.",
+    "bodyFree": "Dopo, SHAKE costa {{price}} al mese. Serve a pagare i server che fanno funzionare i tuoi piani e le chat.",
+    "join": "Partecipa a cene, brunch e piani",
+    "create": "Crea i tuoi piani",
+    "free": "Sfogliare e le tue chat restano gratis",
+    "cta": "Tieni SHAKE a {{price}}/mese",
+    "notNow": "Non ora",
+    "terms": "Abbonamento mensile con rinnovo automatico. Il pagamento viene addebitato sul tuo ID Apple e si rinnova ogni mese a {{price}}, salvo disdetta almeno 24 ore prima della fine del periodo. Gestiscilo nelle impostazioni dell'ID Apple.",
+    "restore": "Ripristina",
+    "termsLink": "Termini di utilizzo",
+    "privacyLink": "Informativa sulla privacy",
+    "thanks": "Grazie. Sei un membro.",
+    "failed": "L'acquisto non è andato a buon fine. Non ti è stato addebitato nulla.",
+    "nothing": "Nessun abbonamento attivo trovato.",
+    "row": "Abbonamento SHAKE",
+    "rowActive": "Attivo. Grazie.",
+    "rowDue": "{{price}} al mese"
   }
 }

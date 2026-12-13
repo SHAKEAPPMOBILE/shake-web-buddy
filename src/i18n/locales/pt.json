@@ -1275,5 +1275,26 @@
     "hours": "horas",
     "min": "min",
     "sec": "seg"
+  },
+  "membership": {
+    "titleDue": "O tempo grátis foi por nossa conta",
+    "titleFree": "Grátis até {{date}}",
+    "body": "O SHAKE custa {{price}} por mês. Paga os servidores que mantêm os teus planos e conversas a funcionar.",
+    "bodyFree": "Depois, o SHAKE custa {{price}} por mês. Paga os servidores que mantêm os teus planos e conversas a funcionar.",
+    "join": "Entra em jantares, brunches e planos",
+    "create": "Cria os teus próprios planos",
+    "free": "Explorar e as tuas conversas continuam grátis",
+    "cta": "Continuar no SHAKE por {{price}}/mês",
+    "notNow": "Agora não",
+    "terms": "Subscrição mensal com renovação automática. O pagamento é cobrado no teu Apple ID e renova todos os meses por {{price}}, a menos que canceles pelo menos 24 horas antes do fim do período. Gere-a nas definições do teu Apple ID.",
+    "restore": "Restaurar",
+    "termsLink": "Termos de utilização",
+    "privacyLink": "Política de privacidade",
+    "thanks": "Obrigado. Já és membro.",
+    "failed": "A compra não foi concluída. Não te foi cobrado nada.",
+    "nothing": "Não encontrámos uma adesão ativa.",
+    "row": "Adesão SHAKE",
+    "rowActive": "Ativa. Obrigado.",
+    "rowDue": "{{price}} por mês"
   }
 }

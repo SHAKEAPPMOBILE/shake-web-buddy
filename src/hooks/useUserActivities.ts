@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "@/lib/app-toast";
+import { membershipAllows } from "@/lib/membership";
 import { checkWomenOnlyGate, checkFriendsOnlyGate } from "@/lib/planAudience";
 
 export interface UserActivity {
@@ -214,6 +215,8 @@ export function useUserActivities(city: string) {
       toast.error("Please sign in to create an activity");
       return false;
     }
+
+    if (!(await membershipAllows())) return false;
 
     // CREATE PATH — plan limit check. Only applies when creating a new plan.
     console.log('[PlanLimit] createActivity — plan limit check', {
@@ -519,6 +522,8 @@ export function useUserActivities(city: string) {
     if (activity.city !== city && !isPremium) {
       return { success: false, requiresPremium: true };
     }
+
+    if (!(await membershipAllows())) return { success: false };
 
     // Delete any existing row for this exact user+activity before inserting fresh
     const { error: deleteError } = await supabase

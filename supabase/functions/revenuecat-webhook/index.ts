@@ -68,10 +68,16 @@ serve(async (req) => {
       });
     }
 
-    // SHAKE Alerts (monthly subscription, first month free). Recorded on its own and never touches Premium.
-    const ALERTS_PRODUCT_ID = "shake_alerts_monthly";
-    if (event.event?.product_id === ALERTS_PRODUCT_ID) {
-      const alertsClient = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", { auth: { persistSession: false } });
+    // Monthly subscriptions recorded on their own table; neither one touches Premium.
+    // SHAKE Alerts and the $0.99 SHAKE membership.
+    const SUBSCRIPTION_TABLES: Record<string, string> = {
+      shake_alerts_monthly: "alert_subscriptions",
+      shake_member_monthly: "memberships",
+    };
+    const productId = String(event.event?.product_id ?? "");
+    const table = Object.hasOwn(SUBSCRIPTION_TABLES, productId) ? SUBSCRIPTION_TABLES[productId] : null;
+    if (table) {
+      const subsClient = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", { auth: { persistSession: false } });
       const expiresMs = Number(event.event?.expiration_at_ms);
       const expiresAt = Number.isFinite(expiresMs) && expiresMs > 0 ? new Date(expiresMs).toISOString() : null;
       const refund = eventType === "CANCELLATION" && event.event?.cancellation_reason === "CUSTOMER_SUPPORT";
@@ -80,12 +86,12 @@ serve(async (req) => {
       else if (eventType === "EXPIRATION" || refund) active = false;
       // CANCELLATION (auto-renew off) keeps access until the paid period ends; EXPIRATION then fires.
       if (active !== null) {
-        const row: Record<string, unknown> = { user_id: appUserId, active, product_id: ALERTS_PRODUCT_ID, period_type: event.event?.period_type ?? null, updated_at: new Date().toISOString() };
+        const row: Record<string, unknown> = { user_id: appUserId, active, product_id: productId, period_type: event.event?.period_type ?? null, updated_at: new Date().toISOString() };
         if (expiresAt) row.expires_at = expiresAt;
-        const { error } = await alertsClient.from("alert_subscriptions").upsert(row, { onConflict: "user_id" });
-        logStep(error ? "ERROR saving alerts subscription" : "Alerts subscription updated", { eventType, active, expiresAt, error: error?.message });
+        const { error } = await subsClient.from(table).upsert(row, { onConflict: "user_id" });
+        logStep(error ? "ERROR saving subscription" : "Subscription updated", { productId, eventType, active, expiresAt, error: error?.message });
       } else {
-        logStep("Alerts event with no status change", { eventType });
+        logStep("Subscription event with no status change", { productId, eventType });
       }
       return new Response(JSON.stringify({ received: true }), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 200 });
     }

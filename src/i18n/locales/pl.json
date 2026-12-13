@@ -1257,5 +1257,26 @@
     "hours": "godz.",
     "min": "min",
     "sec": "sek."
+  },
+  "membership": {
+    "titleDue": "Darmowy czas był na nasz koszt",
+    "titleFree": "Za darmo do {{date}}",
+    "body": "SHAKE kosztuje {{price}} miesięcznie. To opłaca serwery, dzięki którym działają Twoje plany i czaty.",
+    "bodyFree": "Potem SHAKE kosztuje {{price}} miesięcznie. To opłaca serwery, dzięki którym działają Twoje plany i czaty.",
+    "join": "Dołączaj do kolacji, brunchy i planów",
+    "create": "Twórz własne plany",
+    "free": "Przeglądanie i Twoje czaty pozostają darmowe",
+    "cta": "Zostaję w SHAKE za {{price}}/mies.",
+    "notNow": "Nie teraz",
+    "terms": "Miesięczna subskrypcja odnawiana automatycznie. Płatność obciąża Twój Apple ID i odnawia się co miesiąc w kwocie {{price}}, chyba że zrezygnujesz co najmniej 24 godziny przed końcem okresu. Zarządzaj nią w ustawieniach Apple ID.",
+    "restore": "Przywróć",
+    "termsLink": "Warunki korzystania",
+    "privacyLink": "Polityka prywatności",
+    "thanks": "Dziękujemy. Jesteś członkiem.",
+    "failed": "Zakup się nie powiódł. Nie pobrano opłaty.",
+    "nothing": "Nie znaleziono aktywnego członkostwa.",
+    "row": "Członkostwo SHAKE",
+    "rowActive": "Aktywne. Dziękujemy.",
+    "rowDue": "{{price}} miesięcznie"
   }
 }

@@ -1257,5 +1257,26 @@
     "hours": "uur",
     "min": "min",
     "sec": "sec"
+  },
+  "membership": {
+    "titleDue": "De gratis periode was van ons",
+    "titleFree": "Gratis tot {{date}}",
+    "body": "SHAKE kost {{price}} per maand. Daarmee betalen we de servers die je plannen en chats draaiende houden.",
+    "bodyFree": "Daarna kost SHAKE {{price}} per maand. Daarmee betalen we de servers die je plannen en chats draaiende houden.",
+    "join": "Doe mee met diners, brunches en plannen",
+    "create": "Maak je eigen plannen",
+    "free": "Rondkijken en je chats blijven gratis",
+    "cta": "SHAKE houden voor {{price}}/maand",
+    "notNow": "Niet nu",
+    "terms": "Maandabonnement met automatische verlenging. De betaling gaat via je Apple ID en wordt elke maand verlengd voor {{price}}, tenzij je minstens 24 uur voor het einde van de periode opzegt. Beheer het in de instellingen van je Apple ID.",
+    "restore": "Herstellen",
+    "termsLink": "Gebruiksvoorwaarden",
+    "privacyLink": "Privacybeleid",
+    "thanks": "Bedankt. Je bent lid.",
+    "failed": "De aankoop is niet gelukt. Er is niets afgeschreven.",
+    "nothing": "Geen actief lidmaatschap gevonden.",
+    "row": "SHAKE-lidmaatschap",
+    "rowActive": "Actief. Bedankt.",
+    "rowDue": "{{price}} per maand"
   }
 }

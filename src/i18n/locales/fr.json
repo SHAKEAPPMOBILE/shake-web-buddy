@@ -1257,5 +1257,26 @@
     "hours": "heures",
     "min": "min",
     "sec": "sec"
+  },
+  "membership": {
+    "titleDue": "La période gratuite, c'était pour nous",
+    "titleFree": "Gratuit jusqu'au {{date}}",
+    "body": "SHAKE coûte {{price}} par mois. Cela paie les serveurs qui font tourner tes sorties et tes discussions.",
+    "bodyFree": "Ensuite, SHAKE coûte {{price}} par mois. Cela paie les serveurs qui font tourner tes sorties et tes discussions.",
+    "join": "Rejoins les dîners, brunchs et sorties",
+    "create": "Crée tes propres sorties",
+    "free": "Parcourir et tes discussions restent gratuits",
+    "cta": "Garder SHAKE pour {{price}}/mois",
+    "notNow": "Pas maintenant",
+    "terms": "Abonnement mensuel à renouvellement automatique. Le paiement est débité de ton identifiant Apple et se renouvelle chaque mois au prix de {{price}}, sauf annulation au moins 24 heures avant la fin de la période. Gère-le dans les réglages de ton identifiant Apple.",
+    "restore": "Restaurer",
+    "termsLink": "Conditions d'utilisation",
+    "privacyLink": "Politique de confidentialité",
+    "thanks": "Merci. Tu es membre.",
+    "failed": "L'achat n'a pas abouti. Tu n'as pas été débité.",
+    "nothing": "Aucun abonnement actif trouvé.",
+    "row": "Abonnement SHAKE",
+    "rowActive": "Actif. Merci.",
+    "rowDue": "{{price}} par mois"
   }
 }

@@ -19,6 +19,7 @@ import type { DiscoverRun, DiscoverState, DiscoveredEvent } from "@/hooks/useDis
 import globeEurasia from "@/assets/discover-globe-eurasia.jpg";
 import globeAmericas from "@/assets/discover-globe-americas.jpg";
 import globePacific from "@/assets/discover-globe-pacific.jpg";
+import { membershipAllows } from "@/lib/membership";
 
 // The golden disco globe, in three views that together cover the whole planet: Europe/Africa/Asia, the Americas, the Pacific.
 const GLOBES: string[] = [globeEurasia, globeAmericas, globePacific];
@@ -272,6 +273,7 @@ export function DiscoverEventCard({ event, inline, onEnterChat }: { event: Disco
   const [opening, setOpening] = useState(false);
   const join = async () => {
     if (joining || joined) return;
+    if (!(await membershipAllows())) return;
     setJoining(true);
     try {
       const { data, error } = await supabase.functions.invoke("join-web-event", { body: { event_id: event.id } });

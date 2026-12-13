@@ -20,6 +20,7 @@ import { IOSAppLayout } from "@/components/IOSAppLayout";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { useReferralTracking } from "@/hooks/useReferralTracking";
 import { initializeRevenueCat } from "./lib/revenuecat";
+import { MembershipSheet } from "@/components/MembershipSheet";
 import { attachTypingHaptics } from "@/lib/haptics";
 import Auth from "./pages/Auth";
 import OAuthCallback from "./pages/OAuthCallback";
@@ -177,6 +178,7 @@ const App = () => {
                   <WelcomeBonusWatcher />
                   <PlanCheckInWatcher />
                   <PointsPopupHost />
+                  <MembershipSheet />
                   <LanguageSync />
                   <Toaster />
                 <BrowserRouter>

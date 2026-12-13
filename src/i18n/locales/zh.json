@@ -1257,5 +1257,26 @@
     "hours": "小时",
     "min": "分钟",
     "sec": "秒"
+  },
+  "membership": {
+    "titleDue": "免费期由我们请客",
+    "titleFree": "免费至{{date}}",
+    "body": "SHAKE 每月 {{price}}，用于支付让你的计划和聊天正常运行的服务器。",
+    "bodyFree": "之后 SHAKE 每月 {{price}}，用于支付让你的计划和聊天正常运行的服务器。",
+    "join": "参加晚餐、早午餐和各种计划",
+    "create": "发起你自己的计划",
+    "free": "浏览和聊天依然免费",
+    "cta": "以每月 {{price}} 继续使用 SHAKE",
+    "notNow": "暂时不用",
+    "terms": "自动续订的月度订阅。费用从你的 Apple ID 扣除，除非在当期结束前至少 24 小时取消，否则每月按 {{price}} 续订。可在 Apple ID 设置中管理。",
+    "restore": "恢复购买",
+    "termsLink": "使用条款",
+    "privacyLink": "隐私政策",
+    "thanks": "谢谢，你已成为会员。",
+    "failed": "购买未完成，未向你收费。",
+    "nothing": "未找到有效的会员订阅。",
+    "row": "SHAKE 会员",
+    "rowActive": "已开通，谢谢。",
+    "rowDue": "每月 {{price}}"
   }
 }

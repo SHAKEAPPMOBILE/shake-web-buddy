@@ -15,6 +15,7 @@ import { webEventUids, pickWebEventPlan } from "@/lib/webEvents";
 import { ShareEventSheet } from "@/components/ShareEventSheet";
 import type { SharePlan } from "@/lib/planShare";
 import type { DiscoveredEvent } from "@/hooks/useDiscoverEvents";
+import { membershipAllows } from "@/lib/membership";
 
 const openExternal = (url: string) => {
   if (Capacitor.isNativePlatform()) void Browser.open({ url });
@@ -64,6 +65,7 @@ export function AgentEventSheet({ eventId, onClose, onCloseAgent }: { eventId: s
 
   const join = async () => {
     if (!event || joining || joined) return;
+    if (!(await membershipAllows())) return;
     setJoining(true);
     try {
       const { data, error } = await supabase.functions.invoke("join-web-event", { body: { event_id: event.id } });

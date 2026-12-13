@@ -22,6 +22,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/lib/app-toast";
 import { findOrCreateOpenGroup, MAX_GROUP_CAPACITY } from "@/lib/activityGroups";
+import { membershipAllows } from "@/lib/membership";
 import { checkWomenOnlyGate, checkFriendsOnlyGate } from "@/lib/planAudience";
 import { LoadingSpinner } from "../LoadingSpinner";
 import { ReportContentButton } from "@/components/ReportContentButton";
@@ -1516,6 +1517,7 @@ export function PlansTab({ onChatViewChange, pendingPaidActivityId, onPendingPai
     if (!user) {
       return;
     }
+    if (!plan.isJoined && plan.user_id !== user.id && !(await membershipAllows())) return;
 
     if (!plan.isJoined && plan.user_id !== user.id && !(await checkWomenOnlyGate(plan.audience, user.id))) {
       return;
@@ -1653,6 +1655,7 @@ export function PlansTab({ onChatViewChange, pendingPaidActivityId, onPendingPai
    */
   const handleFeedJoin = async (plan: PlanActivity): Promise<{ success: boolean }> => {
     if (!user) return { success: false };
+    if (!plan.isJoined && plan.user_id !== user.id && !(await membershipAllows())) return { success: false };
 
     // Any standing city group (dinner/brunch, or a legacy drinks group that
     // already exists) opened from the swipe feed
@@ -1854,6 +1857,7 @@ export function PlansTab({ onChatViewChange, pendingPaidActivityId, onPendingPai
     }
     const plan = planPreview;
     setPlanPreview(null);
+    if (!plan.isJoined && plan.user_id !== user.id && !(await membershipAllows())) return;
 
     if (!plan.isJoined && plan.user_id !== user.id && !(await checkWomenOnlyGate(plan.audience, user.id))) {
       return;

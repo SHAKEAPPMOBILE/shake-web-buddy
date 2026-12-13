@@ -54,6 +54,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { getDisplayAvatarUrl } from "@/lib/avatar";
 import { FaceCaptureModal } from "@/components/FaceCaptureModal";
 import { storeFaceDescriptor } from "@/services/faceAuthService";
+import { MembershipRow } from "@/components/MembershipRow";
 
 interface ProfileTabProps {
   onSignOut?: () => void;
@@ -826,6 +827,8 @@ export function ProfileTab({ onSignOut, initialOpenSubscription, onSubscriptionO
                 <EventAlerts />
               </div>
             )}
+
+            <MembershipRow />
 
             {/* Attending — appears once the person has joined an event */}
             {attendedCount !== null && attendedCount > 0 && (
