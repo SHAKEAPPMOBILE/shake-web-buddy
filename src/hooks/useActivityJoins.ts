@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "@/lib/app-toast";
-import { getNextOccurrenceDate } from "@/data/activityTypes";
+import { getNextOccurrenceDate, joinCutoffIso } from "@/data/activityTypes";
 import { findOrCreateOpenGroup } from "@/lib/activityGroups";
 
 interface ActivityJoin {
@@ -58,6 +58,7 @@ export function useActivityJoins(city: string) {
 
     const existingJoin = activeJoins.find(
       (join) => join.user_id === user.id && join.activity_type === activityType
+        && (!join.expires_at || new Date(join.expires_at).toISOString() > joinCutoffIso(activityType))
     );
 
     if (existingJoin) {
@@ -72,7 +73,7 @@ export function useActivityJoins(city: string) {
       .select("*")
       .eq("user_id", user.id)
       .eq("activity_type", activityType)
-      .gt("expires_at", new Date().toISOString());
+      .gt("expires_at", joinCutoffIso(activityType));
 
     if (checkError) {
       console.error("Error checking existing joins:", checkError);

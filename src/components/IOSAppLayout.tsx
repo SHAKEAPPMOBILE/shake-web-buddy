@@ -34,7 +34,7 @@ import { cn } from "@/lib/utils";
 import { logPostgrestError } from "@/lib/supabaseErrorLog";
 import { hasValidAvatarUrl } from "@/lib/avatar";
 import { isEmailPrefixName } from "@/lib/profileName";
-import { getOrderedActivities, getNextOccurrenceDate, getActivityLabel } from "@/data/activityTypes";
+import { getOrderedActivities, getNextOccurrenceDate, getActivityLabel, joinCutoffIso } from "@/data/activityTypes";
 import { triggerConfettiWaterfall } from "@/lib/confetti";
 import { getPendingPlanInvite, clearPendingPlanInvite } from "@/lib/pendingPlanInvite";
 import EventsPage from "@/pages/EventsPage";
@@ -615,7 +615,7 @@ export function IOSAppLayout() {
         .select("city")
         .eq("user_id", user.id)
         .eq("activity_type", activity)
-        .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`);
+        .or(`expires_at.is.null,expires_at.gt.${joinCutoffIso(activity)}`);
       const conflict = (existingJoins ?? []).find(
         (j: { city: string }) => j.city && j.city.toLowerCase() !== targetCity.toLowerCase()
       );

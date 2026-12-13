@@ -15,7 +15,7 @@ import { PlanGroupChatView } from "./PlanGroupChatView";
 import { PlansEmptyState } from "./PlansEmptyState";
 import { GroupChatView } from "./GroupChatView";
 import { format, isToday, isTomorrow } from "date-fns";
-import { ALL_ACTIVITY_TYPES, ACTIVITY_TYPES, STANDING_CAROUSEL_TYPES, getActivityDay, getNextOccurrenceDate, getActivityTimeString } from "@/data/activityTypes";
+import { ALL_ACTIVITY_TYPES, ACTIVITY_TYPES, STANDING_CAROUSEL_TYPES, getActivityDay, getNextOccurrenceDate, getActivityTimeString, joinCutoffIso } from "@/data/activityTypes";
 import { formatDateWithTranslation, parseDbDate } from "@/lib/date-utils";
 import { cn, getPriceValue } from "@/lib/utils";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -423,12 +423,12 @@ export function PlansTab({ onChatViewChange, pendingPaidActivityId, onPendingPai
         // All Cities → joins in cities OTHER than effectiveCity.
         showAllCities
           ? effectiveCity
-            ? supabase.from("activity_joins").select("activity_type, city, user_id, activity_id").neq("city", effectiveCity)
-            : supabase.from("activity_joins").select("activity_type, city, user_id, activity_id")
+            ? supabase.from("activity_joins").select("activity_type, city, user_id, activity_id, expires_at").neq("city", effectiveCity)
+            : supabase.from("activity_joins").select("activity_type, city, user_id, activity_id, expires_at")
           : effectiveCity
             ? supabase
                 .from("activity_joins")
-                .select("activity_type, city, user_id, activity_id")
+                .select("activity_type, city, user_id, activity_id, expires_at")
                 .eq("city", effectiveCity)
                 .is("activity_id", null)
             : Promise.resolve({ data: [] as any[], error: null }),
@@ -452,7 +452,9 @@ export function PlansTab({ onChatViewChange, pendingPaidActivityId, onPendingPai
       // IDs of real plans I've joined — used to deduplicate the discovery feed.
       const myJoinedPlanIds  = new Set<string>(realJoins.map(p => p.plan_id!).filter(Boolean));
       // Activity types I'm currently in — exclude from discovery carousel below.
-      const myActiveTypes    = new Set<string>(myPlans.map(p => p.activity_type));
+      const myActiveTypes    = new Set<string>(myPlans
+        .filter(p => !p.expires_at || new Date(p.expires_at).toISOString() > joinCutoffIso(p.activity_type))
+        .map(p => p.activity_type));
 
       // Apply city filter to my real joins.
       // isActivityVisible is intentionally NOT applied here — the RPC already gates on
@@ -552,7 +554,8 @@ export function PlansTab({ onChatViewChange, pendingPaidActivityId, onPendingPai
       // Discovery carousel: other users' open groups (any member count),
       // only for activity types I'm not already in.
       // No activity_type allowlist here — any type returned by the DB is eligible.
-      const allCarouselJoins = (cityCarouselResult.data ?? []) as any[];
+      const allCarouselJoins = ((cityCarouselResult.data ?? []) as any[])
+        .filter((j) => !j.expires_at || new Date(j.expires_at).toISOString() > joinCutoffIso(j.activity_type));
 
       const discoveryCarouselMap = new Map<string, { activity_type: string; city: string; userIds: string[]; activityId: string | null }>();
       allCarouselJoins.forEach((j: any) => {
@@ -1462,7 +1465,9 @@ export function PlansTab({ onChatViewChange, pendingPaidActivityId, onPendingPai
     if (!user) return null;
     const { data } = await (supabase as any).rpc('get_my_active_plans', { p_user_id: user.id }) as
       { data: MyActivePlan[] | null };
-    return (data ?? []).find(p => p.activity_type === activityType) ?? null;
+    // Last week's seat (still listed for a day after its event) does not count as joined for the coming one.
+    const cutoff = joinCutoffIso(activityType);
+    return (data ?? []).find(p => p.activity_type === activityType && (!p.expires_at || new Date(p.expires_at).toISOString() > cutoff)) ?? null;
   };
 
   // Returns an existing joined activity of the same type in a different city, or null.

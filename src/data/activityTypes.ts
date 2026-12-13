@@ -104,6 +104,13 @@ export const getNextOccurrenceDate = (activityId: string): Date => {
   return nextDate;
 };
 
+/**
+ * A Dinner/Brunch seat belongs to the coming event only if it lasts past the start of that day (seats expire 24 h after
+ * their own event). Use this, not "now", wherever seats are counted by activity type, or last week's people show up.
+ */
+export const joinCutoffIso = (activityType: string): string =>
+  new Date(Math.max(Date.now(), getNextOccurrenceDate(activityType).setHours(0, 0, 0, 0))).toISOString();
+
 // Get activity with its next occurrence date
 export interface ActivityWithDate extends ActivityType {
   nextDate: Date;

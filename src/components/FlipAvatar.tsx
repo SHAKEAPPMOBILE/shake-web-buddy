@@ -11,7 +11,7 @@ const PROFILE_SHOW_MS = 4000;
  * for a few seconds, then flips back — and each new tap does it again. (Tapping while the photo is
  * showing flips it back early.) With no profile photo there's nothing to flip to, so it just glints.
  */
-export function FlipAvatar({ color, profileUrl }: { color: string; profileUrl?: string }) {
+export function FlipAvatar({ color, profileUrl, small = false }: { color: string; profileUrl?: string; small?: boolean }) {
   // Each flip adds 2.5 turns, so it always keeps spinning the same way and lands on the other face.
   const [angle, setAngle] = useState(0);
   const [hop, setHop] = useState(false);
@@ -47,14 +47,14 @@ export function FlipAvatar({ color, profileUrl }: { color: string; profileUrl?: 
       type="button"
       onClick={onTap}
       aria-label="Show my profile photo"
-      className={cn("relative h-16 w-16 shrink-0 rounded-full", profileUrl ? "cursor-pointer" : "cursor-default", hop && "coin-hop")}
+      className={cn("relative shrink-0 rounded-full", small ? "h-11 w-11" : "h-16 w-16", profileUrl ? "cursor-pointer" : "cursor-default", hop && "coin-hop")}
       style={{ perspective: 600 }}
     >
       <span
         className="coin-3d absolute inset-0 block"
         style={{ transformStyle: "preserve-3d", transform: `rotateY(${angle}deg)`, transition: `transform ${COIN_FLIP_MS}ms cubic-bezier(0.2, 0.7, 0.2, 1)` }}
       >
-        <span className="absolute inset-0 flex items-center justify-center rounded-full text-3xl" style={{ background: color, ...face }}>
+        <span className={cn("absolute inset-0 flex items-center justify-center rounded-full", small ? "text-xl" : "text-3xl")} style={{ background: color, ...face }}>
           <EmojiShine emoji="😎" enabled />
         </span>
         {profileUrl && (

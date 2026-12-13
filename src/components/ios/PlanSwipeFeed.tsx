@@ -15,12 +15,13 @@
 
 import { useEffect, useRef, useCallback, useState, useMemo } from "react";
 import { PlanGallery, planImages } from "@/components/PlanGallery";
+import { GroupPreviewSheet } from "./GroupPreviewSheet";
 import { useTranslation } from "react-i18next";
 import { format, isToday, isTomorrow } from "date-fns";
 import { ChevronLeft, ChevronRight, Volume2, VolumeX, User, Send, Pause, ArrowUpRight, Search, X } from "lucide-react";
 import { parseDbDate } from "@/lib/date-utils";
 import { getPriceValue, cn } from "@/lib/utils";
-import { getActivityIcon, getActivityEmoji, getActivityLabel, ACTIVITY_START_TIMES } from "@/data/activityTypes";
+import { getActivityIcon, getActivityEmoji, getActivityLabel, ACTIVITY_START_TIMES, joinCutoffIso } from "@/data/activityTypes";
 import { getCityPhoto } from "@/data/cityBackgrounds";
 import { getPlanEmojis } from "@/lib/activityDetection";
 import { useEmojiSearchVersion } from "@/hooks/useEmojiSearchVersion";
@@ -288,6 +289,7 @@ function FeedCard({ plan, isOwn, inline, scrollContainerRef, onJoinInPlace, onPa
     else window.open(url, "_blank", "noopener,noreferrer");
   };
   const [participantsOpen, setParticipantsOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [joinCount, setJoinCount] = useState<number | null>(null);
   const [showDescription, setShowDescription] = useState(false);
   // Local override so picking a new background from the options menu reflects
@@ -454,7 +456,7 @@ setLowRes(Math.max(videoWidth, videoHeight) < 600);
           .select("user_id", { count: "exact" })
           .eq("activity_type", plan.activity_type)
           .eq("city", plan.city)
-          .gt("expires_at", new Date().toISOString())
+          .gt("expires_at", joinCutoffIso(plan.activity_type))
           .limit(3);
         userIds = joins?.map((j: { user_id: string }) => j.user_id) ?? [];
         if (!cancelled) setJoinCount(count ?? 0);
@@ -669,7 +671,9 @@ setLowRes(Math.max(videoWidth, videoHeight) < 600);
               style={{ background: getTimeOfDayGradient("bottom") }}
             >
               {cityPhoto && <PlanBackgroundFill bg={cityPhoto} />}
-              <div className="w-40 h-40 rounded-full bg-card flex items-center justify-center shadow-2xl">
+              {/* Tap the Dinner/Brunch circle for a preview: when, where, who is in. `relative` keeps it above the photo. */}
+              <button type="button" onClick={() => setPreviewOpen(true)} aria-label={t("plans.preview", "See details")}
+                className="relative w-40 h-40 rounded-full bg-card flex items-center justify-center shadow-2xl active:scale-95 transition-transform">
                 {getActivityIcon(plan.activity_type) ? (
                   <LivingActivityIcon
                     activityType={plan.activity_type}
@@ -683,7 +687,7 @@ setLowRes(Math.max(videoWidth, videoHeight) < 600);
                     {getActivityEmoji(plan.activity_type)}
                   </span>
                 )}
-              </div>
+              </button>
             </div>
           ) : whiteCard ? (
             <div className="absolute inset-0 bg-white" />
@@ -1016,6 +1020,22 @@ setLowRes(Math.max(videoWidth, videoHeight) < 600);
       </div>
 
       {shareOpen && <ShareEventSheet plan={plan} onClose={() => setShareOpen(false)} />}
+
+      {previewOpen && (
+        <GroupPreviewSheet
+          activityType={plan.activity_type}
+          city={plan.city}
+          title={planTitle}
+          dateLabel={dateLabel}
+          icon={getActivityIcon(plan.activity_type)
+            ? <img src={getActivityIcon(plan.activity_type)!} alt="" className="h-full w-full object-cover" />
+            : <span className="flex h-full w-full items-center justify-center text-3xl">{getActivityEmoji(plan.activity_type)}</span>}
+          actionLabel={actionButton.label}
+          actionDisabled={actionButton.disabled}
+          onAction={() => void actionButton.handler?.()}
+          onClose={() => setPreviewOpen(false)}
+        />
+      )}
 
       {/* Description dialog — same header treatment as the paid-plan
           ActivityDetailDialog (avatar + emoji + title + tappable "by

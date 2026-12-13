@@ -3350,15 +3350,33 @@ export default function ProposePlanPage() {
           50% { height: 16px; }
         }
       `}</style>
-      {/* Header — back arrow only on native (phone); hidden on web */}
-      {Capacitor.isNativePlatform() && !isEditingAnswers && (
+      {/* Header — back arrow on native (phone); hidden on web except on the video step, which keeps its question up here */}
+      {(Capacitor.isNativePlatform() || currentStepName === "video") && !isEditingAnswers && (
         <div className="sticky top-0 z-10 border-b border-border/40 bg-background/95 backdrop-blur px-4 py-3 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] relative flex items-center">
           <MinimalBackButton
-            onClick={() => currentStep > 0 ? handleBack() : navigate(-1)}
+            onClick={() => currentStep > 0 ? handleBack() : Capacitor.isNativePlatform() ? navigate(-1) : handleExitFlow()}
             onLongPress={handleExitFlow}
             className="text-foreground/80 hover:text-foreground"
             aria-label="Back"
           />
+          {/* Video step: avatar and question sit in the header so the camera gets the whole screen. The right side stays
+              free for ONE. */}
+          {currentStepName === "video" && user && canCreate && BOT_QUESTIONS.video && (
+            <div className="ml-2 mr-12 flex min-w-0 flex-1 items-center gap-2">
+              <FlipAvatar
+                small
+                color={STEP_AVATAR_COLORS.video ?? "#93c5fd"}
+                profileUrl={userAvatarUrl ? (getDisplayAvatarUrl(userAvatarUrl) ?? userAvatarUrl) : undefined}
+              />
+              <p className={cn("truncate leading-snug text-foreground", stepReturnTo === null ? "font-handwritten text-2xl" : "text-lg font-semibold")}>
+                {stepReturnTo === null
+                  ? BOT_QUESTIONS.video
+                  : userFirstName
+                    ? t("createPlan.whatsUpName", "What's up {{name}}?", { name: userFirstName })
+                    : t("createPlan.whatsUp", "What's up?")}
+              </p>
+            </div>
+          )}
           {/* Three copies of the detected activity's own emoji (🏖️ for
               "Beach time", ☕ for "Coffee on Sunday", …) — skipped for
               "general"/unmatched text, same as the swipe-feed scatter
@@ -3522,7 +3540,7 @@ export default function ProposePlanPage() {
               top-left position for every step, preview included — it used
               to render its own indented copy inside the centered content
               column instead of sitting flush with the page edge. */}
-          {!Capacitor.isNativePlatform() && (
+          {!Capacitor.isNativePlatform() && currentStepName !== "video" && (
             <div className="px-6 pt-4 pb-2 relative flex items-center" style={lightTextOverMedia}>
               <MinimalBackButton
                 onClick={() => currentStep > 0 ? handleBack() : handleExitFlow()}
@@ -3545,10 +3563,10 @@ export default function ProposePlanPage() {
             {/* spacer: 8vh on step 0 for centering; video step skips it (camera fills the space) */}
             <div className={currentStep === 0 && currentStepName !== "video" ? "min-h-[8vh]" : "min-h-1"} />
             <div
-              className={cn("w-full max-w-sm mx-auto px-6 pt-4", currentStepName === "video" && "flex flex-1 flex-col")}
+              className={cn("w-full mx-auto", currentStepName === "video" ? "flex max-w-md flex-1 flex-col px-2 pt-2" : "max-w-sm px-6 pt-4")}
               style={{
                 paddingBottom: currentStepName === "video"
-                  ? "calc(env(safe-area-inset-bottom, 0px) + 16px)"
+                  ? "calc(env(safe-area-inset-bottom, 0px) + 4px)"
                   : composerHeight + keyboardOffset + 64,
               }}
             >
@@ -3642,28 +3660,15 @@ export default function ProposePlanPage() {
               {currentStep > 0 && currentStepName !== "preview" && <div className="border-t border-border/20 mb-8" />}
 
               {/* Current question — inline after history. Shown for every step,
-                  including video, so the video step gets the same bot-question
-                  treatment ("Add a promo video 🎬") on top of the camera box
-                  as every other step. */}
-              {BOT_QUESTIONS[currentStepName] && (
+                  each step but the video one gets the bot-question
+                  treatment on every step but the video one, whose question lives in the header. */}
+              {BOT_QUESTIONS[currentStepName] && currentStepName !== "video" && (
                 <div key={currentStep} className="animate-in fade-in slide-in-from-bottom-2 duration-300">
                   <BotBubble
-                    message={
-                      // Jumped back here after the plan already exists (from the
-                      // preview card, the recap, or this step's own history entry)
-                      // — "Propose a Plan" reads as starting over, when really
-                      // they're just attaching media to what's already made.
-                      currentStepName === "video" && stepReturnTo !== null
-                        ? (userFirstName
-                            ? t("createPlan.whatsUpName", "What's up {{name}}?", { name: userFirstName })
-                            : t("createPlan.whatsUp", "What's up?"))
-                        : BOT_QUESTIONS[currentStepName]
-                    }
+                    message={BOT_QUESTIONS[currentStepName]}
                     showAvatar={true}
                     avatarColor={STEP_AVATAR_COLORS[currentStepName] ?? "#93c5fd"}
                     subtext={currentStepName === "name" ? t("createPlan.soOthersCanJoin") : undefined}
-                    handwritten={currentStepName === "video" && stepReturnTo === null}
-                    wrapperClassName={currentStepName === "video" ? "mb-3" : undefined}
                     profileAvatarUrl={userAvatarUrl ? (getDisplayAvatarUrl(userAvatarUrl) ?? userAvatarUrl) : undefined}
                   />
                 </div>

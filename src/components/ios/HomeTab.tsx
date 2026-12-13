@@ -3,7 +3,7 @@ import { format, isToday } from "date-fns";
 import { useAuth } from "@/contexts/AuthContext";
 import { GlobalParticipantsSection } from "../GlobalParticipantsSection";
 import { ChevronsUpDown } from "lucide-react";
-import { getActivitiesWithDates } from "@/data/activityTypes";
+import { getActivitiesWithDates, joinCutoffIso } from "@/data/activityTypes";
 import { getTranslatedActivityLabel, getTranslatedDayName } from "@/lib/activity-translations";
 import { useNavigate, Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
@@ -418,7 +418,7 @@ export function HomeTab({ onSelectActivity, onConfirmActivity, showActivities = 
       .select("*", { count: "exact", head: true })
       .eq("activity_type", activityId)
       .eq("city", selectedCity)
-      .gt("expires_at", new Date().toISOString())
+      .gt("expires_at", joinCutoffIso(activityId))
       .then(({ count }) => {
         if (!cancelled) setCarouselJoinCount(count ?? 0);
       });
@@ -444,7 +444,7 @@ export function HomeTab({ onSelectActivity, onConfirmActivity, showActivities = 
         .select("user_id")
         .eq("activity_type", activityId)
         .eq("city", selectedCity)
-        .gt("expires_at", new Date().toISOString())
+        .gt("expires_at", joinCutoffIso(activityId))
         .limit(4);
       const userIds = Array.from(new Set((joins ?? []).map((j) => j.user_id).filter(Boolean)));
       if (!userIds.length) {

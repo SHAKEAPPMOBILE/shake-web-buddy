@@ -1,5 +1,5 @@
 // ONE's hello when the mic is tapped, in her natural voice. Fixed phrases only (never arbitrary text), signed-in users only
-// (verify_jwt is on). The app fetches it once per session, as soon as the panel opens.
+// (verify_jwt is on). The app fetches it once per session, as soon as the panel opens. Also takes the voice trace lines.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 
 const corsHeaders = {
@@ -17,6 +17,8 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
     const body = await req.json().catch(() => ({}));
+    // Technical trace of a voice turn from the app (stage, loudness, sizes, error names; never audio or words).
+    if (body?.diag) { console.log("[voice-diag]", JSON.stringify(body.diag).slice(0, 300)); return json({ success: true }); }
     const lang = String(body?.lang ?? "en").slice(0, 2).toLowerCase();
     const key = Deno.env.get("ELEVENLABS_API_KEY");
     if (!key) return json({ success: true, audio_base64: null });

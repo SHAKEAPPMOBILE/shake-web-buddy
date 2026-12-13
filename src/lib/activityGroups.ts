@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { getNextOccurrenceDate } from "@/data/activityTypes";
+import { getNextOccurrenceDate, joinCutoffIso } from "@/data/activityTypes";
 
 /** Maximum number of active members allowed in a single group chat. */
 export const MAX_GROUP_CAPACITY = 7;
@@ -47,7 +47,8 @@ export async function findOrCreateOpenGroup(
   userId: string,
 ): Promise<ActivityGroupRow | null> {
   const now = new Date().toISOString();
-  const cutoff = new Date(Date.now() - STALE_MS).toISOString();
+  // Only groups for the coming event: last week's group is over, even within a day of it.
+  const cutoff = Math.max(Date.now() - STALE_MS, new Date(joinCutoffIso(activityType)).setHours(0, 0, 0, 0));
 
   // Fetch all current active plans for this type+city, oldest first (fill early groups first).
   const { data: plans } = await supabase
@@ -60,7 +61,7 @@ export async function findOrCreateOpenGroup(
 
   // Apply the 24-h cutoff in JS — PostgREST .or() with ISO timestamps silently mis-parses.
   const currentPlans: ActivityGroupRow[] = ((plans ?? []) as ActivityGroupRow[]).filter(
-    (p) => p.scheduled_for == null || p.scheduled_for >= cutoff,
+    (p) => p.scheduled_for == null || new Date(p.scheduled_for).getTime() >= cutoff,
   );
 
   // Collect ALL open groups (has room) — we need to compare them for scoring.

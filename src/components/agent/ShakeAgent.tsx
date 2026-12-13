@@ -44,7 +44,7 @@ interface ShakeAgentProps {
 
 // He perches at the top centre of every screen (below the notch) and follows you from page to page. Full size on Home, a
 // little smaller elsewhere so he fits the page headers. If the person drags him somewhere, he stays there on every page.
-const PAGE_SIZE: Record<AgentPage, number> = { home: 62, plans: 46, chat: 46, profile: 46, "plan-chat": 38, "propose-plan": 38, "edit-profile": 40, "event-chat": 38 };
+const PAGE_SIZE: Record<AgentPage, number> = { home: 48, plans: 34, chat: 34, profile: 34, "plan-chat": 30, "propose-plan": 34, "edit-profile": 32, "event-chat": 30 };
 
 /** What he says when opened on each screen, and three things worth asking there. The default text is English; other languages fall back to it. */
 function pageGuide(page: AgentPage, t: (k: string, d: string) => string): { hello: string; chips: string[] } {
@@ -356,6 +356,13 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
     setHearing(false);
   }, []);
 
+  // One technical line per voice event in the server log (no audio, no words): a failing phone can be read from there.
+  const voiceTrace = useCallback((stage: string, extra: Record<string, unknown> = {}) => {
+    void supabase.functions.invoke("agent-hello", { body: { diag: { stage, platform: Capacitor.getPlatform(), ...extra } } }).catch(() => {});
+  }, []);
+  // A recording is running: the round button is "send".
+  const [recording, setRecording] = useState(false);
+
   // iPhones only let an AudioContext run if it was started inside a tap, so the tap wakes one that is kept as a fallback.
   const audioCtxRef = useRef<AudioContext | null>(null);
   // The browser gave us a mic but nothing but silence comes out of it (wrong input device, muted, or the OS blocking it).
@@ -426,12 +433,15 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
         stream.getTracks().forEach((tr) => tr.stop());
         if (!send) return;
         const blob = new Blob(chunks, { type: recorder.mimeType || mimeType || "audio/webm" });
+        voiceTrace("recorded", { bytes: blob.size, mime: blob.type });
         if (blob.size < 1200) { dbgState.current.last = `too short (${blob.size}B)`; setTurnN((n) => n + 1); return; }
         dbgState.current.sent++;
         dbgState.current.last = `sent ${Math.round(blob.size / 1024)}KB`;
         void askRef.current?.({ audio: { base64: await blobToBase64(blob), mime: blob.type } });
       };
       recorder.start();
+      setRecording(true);
+      voiceTrace("mic-open", { mime: recorder.mimeType });
 
       // A fresh audio engine right after the permission, like the plan voice note. If the browser leaves it asleep, use the one woken in the tap.
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -446,10 +456,12 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
       const data = new Uint8Array(analyser.frequencyBinCount);
       let base = 0.01; // the room's quiet level, so a soft voice on a quiet mic still counts
 
-      const finish = (sendIt: boolean) => {
+      const finish = (sendIt: boolean, why = "stopped") => {
         if (ended) return;
         ended = true;
         send = sendIt;
+        setRecording(false);
+        voiceTrace("turn-end", { why, send: sendIt, ctx: ctx.state, peak: Number(dbgState.current.peak.toFixed(4)), heard: hasSpoken, secs: Math.round((Date.now() - startedAt) / 1000) });
         clearInterval(timer);
         turnFinishRef.current = null;
         if (liveTeardown.current === teardown) liveTeardown.current = null;
@@ -482,24 +494,29 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
         }
         if (dbgState.current.peak >= 0.004) setNoSound(false);
         else if (now - startedAt > 5000) setNoSound(true);
-        if (hasSpoken && now - startedAt > MIN_TURN_MS && now - lastLoud > TURN_SILENCE_MS) finish(true);
-        else if (now - startedAt > MAX_UTTERANCE_MS) finish(hasSpoken);
-        else if (!hasSpoken && now - startedAt > NO_SPEECH_MS) {
-          finish(false);
+        // Some phones give the loudness meter nothing while the recorder works fine. Then only the person (or the time
+        // limit) ends the turn, and whatever was recorded is sent: the server decides whether there are words in it.
+        const meterWorks = dbgState.current.peak >= 0.004;
+        if (hasSpoken && now - startedAt > MIN_TURN_MS && now - lastLoud > TURN_SILENCE_MS) finish(true, "pause");
+        else if (now - startedAt > MAX_UTTERANCE_MS) finish(hasSpoken || !meterWorks, "limit");
+        else if (meterWorks && !hasSpoken && now - startedAt > NO_SPEECH_MS) {
+          finish(false, "no-speech");
           addMsg({ id: msgSeq++, role: "assistant", text: t("agent.noSpeech", "I didn't hear anything. Tap the mic and try again.") });
           setMicMuted(true);
         }
       }, 80);
 
       liveTeardown.current = teardown;
-      turnFinishRef.current = () => finish(true); // the round button: "that's all, send it"
+      turnFinishRef.current = () => finish(true, "button"); // the round button: "that's all, send it"
     } catch (e) {
       if (gen !== liveGen.current) return;
       console.error("[agent] mic", e);
+      voiceTrace("mic-error", { error: `${(e as Error)?.name}: ${(e as Error)?.message}`.slice(0, 120) });
+      setRecording(false);
       addMsg({ id: msgSeq++, role: "assistant", text: t("agent.micBlocked", "I can't use your mic. Allow it for SHAKE in Settings, then tap the mic again, or just type to me.") });
       setMicMuted(true);
     }
-  }, [t, addMsg, getCtx]);
+  }, [t, addMsg, getCtx, voiceTrace]);
 
   useEffect(() => {
     const on = () => setVisible(!document.hidden);
@@ -520,7 +537,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
       if (error) throw error;
       if (data?.error === "daily_limit") return t("agent.inviteLimit", "You've pinged a lot of people today. Hit me up tomorrow.");
       if (!data?.sent) return t("agent.inviteNone", "Nobody nearby to ask right now.");
-      return t("agent.inviteDone", "Done, {{count}} people nearby just got the invite.", { count: data.sent });
+      return t("agent.inviteDone", "Done, I invited {{count}} people nearby. They'll see it in SHAKE.", { count: data.sent });
     } catch (e) {
       console.error("[agent] invite", e);
       return t("agent.inviteFailed", "Couldn't send that one. Try again?");
@@ -730,7 +747,7 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
               <div className="min-w-0 flex-1">
                 <div className="text-base font-bold text-gray-900">{AGENT_NAME}</div>
                 <div className="flex items-center gap-1.5 truncate text-xs text-gray-500">
-                  {noSound ? t("agent.noSound", "I hear nothing. Check your mic input in your browser or system settings") : hearing ? t("agent.listeningNow", "Listening…") : busy ? t("agent.thinking", "Thinking…") : speaking ? t("agent.talkingNow", "Talking…") : !micMuted ? t("agent.listeningLive", "Listening, just talk") : t("agent.tagline", "Ask me anything about SHAKE")}
+                  {recording && noSound ? t("agent.tapWhenDone", "Recording. Tap the arrow when you're done") : hearing ? t("agent.listeningNow", "Listening…") : busy ? t("agent.thinking", "Thinking…") : speaking ? t("agent.talkingNow", "Talking…") : recording ? t("agent.tapWhenDone", "Recording. Tap the arrow when you're done") : t("agent.tagline", "Ask me anything about SHAKE")}
                 </div>
               </div>
               <button
@@ -795,22 +812,35 @@ export function ShakeAgent({ activeTab, page: pageProp, city, hidden, offer, onO
                     aria-label={t("agent.startTalking", "Start talking")}
                     className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-shake-yellow text-gray-900 shadow-md active:scale-90 transition-transform"
                   ><Mic className="h-5 w-5" /></button>
+                ) : recording ? (
+                  <>
+                    <button
+                      onClick={() => { setMicMuted(true); stopSpeaking(); }}
+                      aria-label={t("agent.stopTalking", "Stop talking")}
+                      className="flex h-12 w-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-600 active:scale-90 transition-transform"
+                    ><X className="h-5 w-5" /></button>
+                    <button
+                      onClick={() => { if (performance.now() - turnStartedRef.current < 600) return; unlockAudio(); turnFinishRef.current?.(); }}
+                      aria-label={t("agent.sendTurn", "Send what I said")}
+                      className="flex h-12 shrink-0 items-center justify-center gap-2 rounded-full bg-black pl-4 pr-3 text-white shadow-md active:scale-90 transition-transform"
+                    >
+                      {/* The sound bars of the plan voice note, moving with your voice, and the send arrow. */}
+                      <div ref={wavesRef} className="flex h-6 items-center justify-center gap-[3px]" aria-hidden>
+                        {[0, 1, 2, 3, 4].map((i) => <span key={i} className="w-[3px] rounded-full bg-white transition-[height] duration-100" style={{ height: 4 }} />)}
+                      </div>
+                      <Send className="h-5 w-5" />
+                    </button>
+                  </>
                 ) : (
                   <button
                     onClick={() => {
-                      // Recording: "that's all, send it". ONE talking: skip her and listen. Otherwise: end the conversation.
-                      if (turnFinishRef.current && performance.now() - turnStartedRef.current > 1500) turnFinishRef.current();
-                      else if (speaking) stopSpeaking();
+                      // ONE talking: skip her and listen. Otherwise: end the conversation.
+                      if (speaking) stopSpeaking();
                       else { setMicMuted(true); stopSpeaking(); }
                     }}
-                    aria-label={t("agent.sendTurn", "Send what I said")}
+                    aria-label={t("agent.stopTalking", "Stop talking")}
                     className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-black text-white shadow-md active:scale-90 transition-transform"
-                  >
-                    {/* The sound bars of the plan voice note, but only here, in the round button, moving with your voice. */}
-                    <div ref={wavesRef} className="flex h-6 items-center justify-center gap-[3px]" aria-hidden>
-                      {[0, 1, 2, 3, 4].map((i) => <span key={i} className="w-[3px] rounded-full bg-white transition-[height] duration-100" style={{ height: 4 }} />)}
-                    </div>
-                  </button>
+                  ><X className="h-5 w-5" /></button>
                 )
               )}
             </div>
