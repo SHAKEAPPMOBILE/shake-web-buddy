@@ -120,14 +120,29 @@ function RetreatSection({ retreat: r, onReserve }: { retreat: Retreat; onReserve
   return (
     // Dark text on the tint in both themes: the tint is always light.
     <section id={r.slug} aria-labelledby={`${r.slug}-title`} className="text-neutral-900" style={{ background: r.tint }}>
-      <img
-        src={`/images/retreats/${r.slug}-wide.webp`}
-        alt={r.imageAlt}
-        width={1600}
-        height={1000}
-        loading="lazy"
-        className="w-full h-[52vw] max-h-[520px] object-cover object-[50%_60%]"
-      />
+      <div className="mx-auto max-w-6xl px-5 sm:px-8 pt-5 sm:pt-8">
+        <div className="grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-3 sm:grid-rows-2">
+          {r.photos.map((p, i) => (
+            <img
+              key={p.src}
+              src={p.src}
+              alt={p.alt}
+              loading="lazy"
+              className={`w-full h-full aspect-[3/2] object-cover rounded-lg ${i === 0 ? "col-span-2 sm:row-span-2" : ""}`}
+            />
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-neutral-700">
+          Photos of the area, cropped:{" "}
+          {r.photos.map((p, i) => (
+            <span key={p.src}>
+              {i > 0 && ", "}
+              <a href={p.credit.source} target="_blank" rel="noopener noreferrer" className="underline">{p.credit.author}</a>{" ("}
+              <a href={p.credit.licenseUrl} target="_blank" rel="noopener noreferrer" className="underline">{p.credit.license}</a>)
+            </span>
+          ))}
+        </p>
+      </div>
       <div className="mx-auto max-w-6xl px-5 sm:px-8 py-10 sm:py-14 grid gap-10 lg:grid-cols-[1fr_360px] lg:gap-16">
         <div>
           <h2 id={`${r.slug}-title`} className="font-display text-4xl sm:text-5xl font-bold tracking-tight">{r.place}</h2>

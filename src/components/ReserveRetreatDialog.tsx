@@ -25,7 +25,7 @@ export function ReserveRetreatDialog({ retreat, initialRoom, onClose }: Props) {
   const [error, setError] = useState(false);
   const [result, setResult] = useState<"reserved" | "waitlist" | null>(null);
 
-  const errorRef = useRef<HTMLParagraphElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (error) errorRef.current?.scrollIntoView({ block: "center" }); }, [error]);
 
   const total = retreat.prices[room] * guests;
@@ -49,7 +49,20 @@ export function ReserveRetreatDialog({ retreat, initialRoom, onClose }: Props) {
     }
   };
 
-  const mailto = `mailto:contact@shakeapp.today?subject=${encodeURIComponent(`Retreat reservation: ${retreat.place}, ${retreat.dates}`)}`;
+  // If saving fails, the visitor can send the same details by email with one tap.
+  const mailto = `mailto:contact@shakeapp.today?subject=${encodeURIComponent(`Retreat reservation: ${retreat.place}, ${retreat.dates}`)}&body=${encodeURIComponent(
+    [
+      `Please reserve my spot in ${retreat.place}, ${retreat.dates}.`,
+      "",
+      `Room: ${ROOM_LABELS[room]}`,
+      `People: ${guests}`,
+      `Total shown: ${formatEur(total)}`,
+      `Name: ${name}`,
+      `Email: ${email}`,
+      ...(whatsapp ? [`WhatsApp: ${whatsapp}`] : []),
+      ...(note ? [`Note: ${note}`] : []),
+    ].join("\r\n"),
+  )}`;
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -126,9 +139,12 @@ export function ReserveRetreatDialog({ retreat, initialRoom, onClose }: Props) {
             </p>
 
             {error && (
-              <p ref={errorRef} role="alert" className="rounded-lg bg-red-50 px-3 py-2.5 text-red-800">
-                Your reservation wasn't saved. Try again, or <a href={mailto} className="underline">email us</a> and we'll add you.
-              </p>
+              <div ref={errorRef} role="alert" className="rounded-lg bg-amber-50 p-4 text-amber-950">
+                <p>We couldn't save this here. Send it by email instead: your details are already filled in, and we'll confirm by reply.</p>
+                <a href={mailto} className="mt-3 inline-block rounded-full bg-neutral-900 px-5 py-2.5 font-medium text-white hover:bg-neutral-700">
+                  Reserve by email
+                </a>
+              </div>
             )}
 
             <button type="submit" disabled={sending} className="w-full rounded-full bg-neutral-900 px-6 py-3 font-medium text-white hover:bg-neutral-700 disabled:opacity-60">
