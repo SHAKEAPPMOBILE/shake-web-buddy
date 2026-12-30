@@ -10,6 +10,8 @@ export default defineConfig(({ mode }) => ({
     port: 8080,
   },
   plugins: [react(), mode === "development" && componentTagger()].filter(Boolean),
+  // Its own folder name, so these files never clash with the main site's /assets on the same domain.
+  build: { assetsDir: "retreats-assets" },
   resolve: {
     dedupe: ["react", "react-dom"],
     alias: {

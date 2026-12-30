@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { Check } from "lucide-react";
 import { RETREATS, ROOM_LABELS, type Retreat, type RetreatRoom, type RetreatVenue } from "@/data/retreats";
 import { RetreatPaidDialog } from "@/components/RetreatPaidDialog";
@@ -57,10 +57,10 @@ export default function Retreats() {
         {/* Fills exactly one screen, so all three retreats are visible without scrolling. The pictures take whatever height is left. */}
         <div className="mx-auto max-w-6xl px-5 sm:px-8 h-full min-h-[540px] max-h-[800px] flex flex-col pt-4 pb-5">
           <header>
-            <Link to="/" className="inline-flex items-center gap-2 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-foreground">
+            <a href="/" className="inline-flex items-center gap-2 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-foreground">
               <img src={logoShake} alt="" className="h-8 w-auto" />
               <span className="font-display text-lg font-bold text-foreground">shake social</span>
-            </Link>
+            </a>
           </header>
 
           <h1 className="mt-4 sm:mt-5 font-display font-bold text-foreground text-3xl sm:text-4xl lg:text-5xl leading-[1.04] tracking-tight text-balance">
@@ -112,8 +112,8 @@ export default function Retreats() {
 
         <footer className="mx-auto max-w-6xl px-5 sm:px-8 mt-20 pb-[calc(env(safe-area-inset-bottom,0px)+3rem)] flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
           <a href="mailto:contact@shakeapp.today" className="underline hover:text-foreground">contact@shakeapp.today</a>
-          <Link to="/terms-of-service" className="underline hover:text-foreground">Terms</Link>
-          <Link to="/privacy-policy" className="underline hover:text-foreground">Privacy policy</Link>
+          <a href="/terms-of-service" className="underline hover:text-foreground">Terms</a>
+          <a href="/privacy-policy" className="underline hover:text-foreground">Privacy policy</a>
         </footer>
       </main>
 

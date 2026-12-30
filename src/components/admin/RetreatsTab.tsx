@@ -77,7 +77,7 @@ export function RetreatsTab({ adminPassword }: { adminPassword: string }) {
 
   if (isLoading) return <Loader2 className="mx-auto my-12 animate-spin" />;
   if (error || !data) {
-    return <p className="p-6">Couldn't load retreats. Check that the retreat-admin function and the retreat tables are set up in Supabase.</p>;
+    return <p className="p-6">Couldn't load retreats: {error instanceof Error ? error.message : "something went wrong"}.</p>;
   }
 
   const { reservations, codes } = data;
