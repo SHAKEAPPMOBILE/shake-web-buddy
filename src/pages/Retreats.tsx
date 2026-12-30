@@ -52,7 +52,7 @@ export default function Retreats() {
     <div className="h-[100dvh] bg-background flex flex-col overflow-hidden safe-area-top">
       <main ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto motion-safe:scroll-smooth">
         {/* Fills exactly one screen, so all three retreats are visible without scrolling. The pictures take whatever height is left. */}
-        <div className="mx-auto max-w-6xl px-5 sm:px-8 h-full min-h-[540px] max-h-[960px] flex flex-col pt-4 pb-5">
+        <div className="mx-auto max-w-6xl px-5 sm:px-8 h-full min-h-[540px] max-h-[800px] flex flex-col pt-4 pb-5">
           <header>
             <Link to="/" className="inline-flex items-center gap-2 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-foreground">
               <img src={logoShake} alt="" className="h-8 w-auto" />
