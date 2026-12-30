@@ -14,9 +14,19 @@ export interface RetreatPhoto {
   credit: { author: string; license: string; licenseUrl: string; source: string };
 }
 
+export interface RetreatVenue {
+  name: string;
+  about: string;
+  facts: string[];
+  website: string;
+  /** The venue's own public account or video, shown with the platform's official embed. */
+  media: { kind: "instagram"; handle: string } | { kind: "youtube"; id: string };
+}
+
 export interface Retreat {
   slug: string;
   place: string;
+  country: string;
   region: string;
   dates: string;
   nights: number;
@@ -29,6 +39,7 @@ export interface Retreat {
   tint: string;
   /** Real photos of the area, the first one shown large. Add the venue's own photos here once they agree. */
   photos: RetreatPhoto[];
+  venue: RetreatVenue;
 }
 
 export const ROOM_LABELS: Record<RetreatRoom, string> = {
@@ -40,6 +51,7 @@ export const RETREATS: Retreat[] = [
   {
     slug: "puerto-escondido",
     place: "Puerto Escondido",
+    country: "Mexico",
     region: "Oaxaca, Mexico",
     dates: "11–15 March 2027",
     nights: 4,
@@ -72,10 +84,23 @@ export const RETREATS: Retreat[] = [
         credit: { author: "Adam Jones", license: "CC BY-SA 2.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/2.0", source: "https://commons.wikimedia.org/wiki/File:Surf_at_Sunset_-_Zicatela_Beach_-_Puerto_Escondido_-_Oaxaca_-_Mexico_(6533419239).jpg" },
       },
     ],
+    venue: {
+      name: "Barbarenas",
+      about: "An eco retreat in La Punta, built by hand with earth and wood.",
+      facts: [
+        "Three cabañas, three private rooms and a three-bed dorm",
+        "Cabañas and private rooms have their own bathroom, and private rooms have a desk",
+        "Open-air yoga shala with an ocean view, for up to 16 people",
+        "Natural pool, garden and hammocks",
+      ],
+      website: "https://barbarenas.mx/en/",
+      media: { kind: "instagram", handle: "barbarenas" },
+    },
   },
   {
     slug: "orxeta",
     place: "Orxeta",
+    country: "Spain",
     region: "Alicante, Spain",
     dates: "22–25 March 2027",
     nights: 3,
@@ -108,10 +133,23 @@ export const RETREATS: Retreat[] = [
         credit: { author: "Marina Sanz Biendicho", license: "CC BY 2.0", licenseUrl: "https://creativecommons.org/licenses/by/2.0", source: "https://commons.wikimedia.org/wiki/File:Embalse_del_Amadorio,_Orxeta.jpg" },
       },
     ],
+    venue: {
+      name: "Villa Dorothea",
+      about: "A villa in the quiet hills of Orxeta, made for groups.",
+      facts: [
+        "15 rooms, for up to 26 guests",
+        "Private pool and sunny terraces",
+        "Indoor space for yoga and workshops",
+        "Mediterranean food from a local chef",
+      ],
+      website: "https://villadorothearetreat.com/",
+      media: { kind: "instagram", handle: "villadorothearetreat" },
+    },
   },
   {
     slug: "koh-lanta",
     place: "Koh Lanta",
+    country: "Thailand",
     region: "Krabi, Thailand",
     dates: "4–11 April 2027",
     nights: 7,
@@ -145,5 +183,17 @@ export const RETREATS: Retreat[] = [
         credit: { author: "Krzysztof Golik", license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0", source: "https://commons.wikimedia.org/wiki/File:Mu_Ko_Lanta_NP_(26).jpg" },
       },
     ],
+    venue: {
+      name: "Lucia Yoga Thailand Retreat Center",
+      about: "Tropical bungalows around a pool and garden, about 100 m from the beach.",
+      facts: [
+        "19 bungalows, each with its own bathroom and air conditioning",
+        "Open-air 70 m² yoga shala, which also hosts local classes in the mornings",
+        "Pool, garden, restaurant and bar",
+        "Wi-Fi across the venue and in the bungalows",
+      ],
+      website: "https://www.luciayoga.com/yoga-retreat-venue-thailand/",
+      media: { kind: "youtube", id: "9BZ-l-1NZdY" },
+    },
   },
 ];
