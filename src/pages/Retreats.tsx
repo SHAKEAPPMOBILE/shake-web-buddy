@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Check } from "lucide-react";
 import { RETREATS, ROOM_LABELS, type Retreat, type RetreatRoom, type RetreatVenue } from "@/data/retreats";
+import { RetreatPaidDialog } from "@/components/RetreatPaidDialog";
 import { ReserveRetreatDialog } from "@/components/ReserveRetreatDialog";
 import { useScrollNudge } from "@/hooks/useScrollNudge";
 import { formatEur } from "@/lib/formatEur";
@@ -10,11 +11,11 @@ import logoShake from "@/assets/shake-logo-new.png";
 const FAQ = [
   {
     q: "Do I pay now?",
-    a: "No. Reserving is free. Once the venue and dates are confirmed, we email you the payment details and terms, and you decide then.",
+    a: "Yes, by card on Stripe's secure page. Your spot is confirmed as soon as the payment goes through.",
   },
   {
     q: "What if not enough people join?",
-    a: "Each retreat needs about 10 people to go ahead. If we don't get there we'll tell you, and you won't have paid anything.",
+    a: "Each retreat needs about 10 people to go ahead. If a retreat doesn't go ahead, we refund you in full.",
   },
   {
     q: "Can I come on my own?",
@@ -22,12 +23,14 @@ const FAQ = [
   },
   {
     q: "What will we do all day?",
-    a: "We're planning yoga, time to work together, workshops and shared meals, with plenty of it optional. You'll get the full programme before you pay.",
+    a: "We're planning yoga, time to work together, workshops and shared meals, with plenty of it optional. We'll email you the full programme before the retreat.",
   },
 ];
 
 export default function Retreats() {
   const { slug } = useParams<{ slug?: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const paidSession = searchParams.get("paid");
   const scrollRef = useRef<HTMLElement>(null);
   useScrollNudge(scrollRef);
   const [booking, setBooking] = useState<{ retreat: Retreat; room: RetreatRoom } | null>(null);
@@ -64,7 +67,7 @@ export default function Retreats() {
             Bring your laptop. Leave with friends.
           </h1>
           <p className="mt-2 text-muted-foreground leading-snug">
-            Small retreats for digital nomads, founders and creatives in spring 2027. Reserve for free, pay only when dates are confirmed.
+            Small retreats for digital nomads, founders and creatives in spring 2027. Book your spot online.
           </p>
 
           <ul className="mt-4 sm:mt-5 flex-1 min-h-0 grid grid-rows-3 sm:grid-rows-1 sm:grid-cols-3 gap-3 sm:gap-6">
@@ -96,7 +99,7 @@ export default function Retreats() {
         </div>
 
         <section className="mx-auto max-w-6xl px-5 sm:px-8 mt-20 sm:mt-28">
-          <h2 className="font-display text-3xl sm:text-4xl font-bold text-foreground">Before you reserve</h2>
+          <h2 className="font-display text-3xl sm:text-4xl font-bold text-foreground">Before you book</h2>
           <dl className="mt-8 grid gap-x-12 gap-y-8 sm:grid-cols-2">
             {FAQ.map((f) => (
               <div key={f.q}>
@@ -114,6 +117,7 @@ export default function Retreats() {
         </footer>
       </main>
 
+      {paidSession && <RetreatPaidDialog sessionId={paidSession} onClose={() => setSearchParams({}, { replace: true })} />}
       {booking && (
         <ReserveRetreatDialog retreat={booking.retreat} initialRoom={booking.room} onClose={() => setBooking(null)} />
       )}
@@ -190,15 +194,15 @@ function RetreatSection({ retreat: r, onReserve }: { retreat: Retreat; onReserve
                 <button
                   type="button"
                   onClick={() => onReserve(room)}
-                  aria-label={`Reserve a ${ROOM_LABELS[room].toLowerCase()} in ${r.place}`}
+                  aria-label={`Book a ${ROOM_LABELS[room].toLowerCase()} in ${r.place}`}
                   className="rounded-full bg-neutral-900 px-6 py-2.5 font-medium text-white hover:bg-neutral-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
                 >
-                  Reserve
+                  Book
                 </button>
               </div>
             ))}
           </div>
-          <p className="mt-4 text-sm text-neutral-600">Price per person for the whole stay. Nothing to pay today.</p>
+          <p className="mt-4 text-sm text-neutral-600">Price per person for the whole stay.</p>
         </div>
       </div>
 

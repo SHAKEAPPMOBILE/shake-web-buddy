@@ -27,7 +27,7 @@ export function ReserveRetreatDialog({ retreat, initialRoom, onClose }: Props) {
   const [applied, setApplied] = useState<{ code: string; percentOff: number } | null>(null);
   const [codeError, setCodeError] = useState<string | null>(null);
   const [checkingCode, setCheckingCode] = useState(false);
-  const [result, setResult] = useState<{ status: "reserved" | "waitlist"; total: number; already: boolean } | null>(null);
+  const [result, setResult] = useState<{ status: "reserved" | "waitlist"; already: boolean } | null>(null);
 
   const errorRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (error) errorRef.current?.scrollIntoView({ block: "center" }); }, [error]);
@@ -67,7 +67,11 @@ export function ReserveRetreatDialog({ retreat, initialRoom, onClose }: Props) {
         return;
       }
       if (fnError || !data?.success) throw fnError ?? new Error("Reservation was not saved");
-      setResult({ status: data.status === "waitlist" ? "waitlist" : "reserved", total: data.total, already: Boolean(data.already) });
+      if (data.url) {
+        window.location.assign(data.url);
+        return;
+      }
+      setResult({ status: data.status === "waitlist" ? "waitlist" : "reserved", already: Boolean(data.already) });
     } catch (err) {
       console.error("[ReserveRetreatDialog] reservation failed:", err);
       setError(true);
@@ -79,7 +83,7 @@ export function ReserveRetreatDialog({ retreat, initialRoom, onClose }: Props) {
   // If saving fails, the visitor can send the same details by email with one tap.
   const mailto = `mailto:contact@shakeapp.today?subject=${encodeURIComponent(`Retreat reservation: ${retreat.place}, ${retreat.dates}`)}&body=${encodeURIComponent(
     [
-      `Please reserve my spot in ${retreat.place}, ${retreat.dates}.`,
+      `Please book my spot in ${retreat.place}, ${retreat.dates}.`,
       "",
       `Room: ${ROOM_LABELS[room]}`,
       `People: ${guests}`,
@@ -104,12 +108,12 @@ export function ReserveRetreatDialog({ retreat, initialRoom, onClose }: Props) {
         {result ? (
           <div className="py-4">
             <DialogTitle className="font-display text-2xl font-bold">
-              {result.status === "waitlist" ? "You're on the waiting list" : result.already ? "You already have a spot" : "Your spot is reserved"}
+              {result.status === "waitlist" ? "You're on the waiting list" : result.already ? "You're already booked" : "You're booked"}
             </DialogTitle>
             <DialogDescription className="mt-3 text-base leading-relaxed text-neutral-600">
               {result.status === "waitlist"
-                ? `${retreat.place} is full right now. We'll email ${email} if a place opens up.`
-                : `We'll email ${email} as soon as ${retreat.place} is confirmed, with the programme and payment details. Your total is ${formatEur(result.total)}, and you haven't paid anything.`}
+                ? "We will email you if a place opens up."
+                : "We will email you with the details soon."}
             </DialogDescription>
             <button type="button" onClick={onClose} className="mt-6 rounded-full bg-neutral-900 px-6 py-3 font-medium text-white hover:bg-neutral-700">
               Back to retreats
@@ -118,8 +122,8 @@ export function ReserveRetreatDialog({ retreat, initialRoom, onClose }: Props) {
         ) : (
           <form onSubmit={submit} className="space-y-4">
             <div>
-              <DialogTitle className="pr-8 font-display text-2xl font-bold">Reserve {retreat.place}</DialogTitle>
-              <DialogDescription className="mt-1 text-base text-neutral-600">{retreat.dates}. Free to reserve, no card needed.</DialogDescription>
+              <DialogTitle className="pr-8 font-display text-2xl font-bold">Book {retreat.place}</DialogTitle>
+              <DialogDescription className="mt-1 text-base text-neutral-600">{retreat.dates}</DialogDescription>
             </div>
 
             <fieldset>
@@ -185,7 +189,7 @@ export function ReserveRetreatDialog({ retreat, initialRoom, onClose }: Props) {
             </div>
 
             <p className="flex items-baseline justify-between border-t border-neutral-200 pt-4">
-              <span>Total, once confirmed</span>
+              <span>Total</span>
               <span>
                 {applied && <s className="mr-2 text-neutral-500">{formatEur(fullPrice)}</s>}
                 <span className="font-display text-2xl font-bold">{formatEur(total)}</span>
@@ -194,18 +198,18 @@ export function ReserveRetreatDialog({ retreat, initialRoom, onClose }: Props) {
 
             {error && (
               <div ref={errorRef} role="alert" className="rounded-lg bg-amber-50 p-4 text-amber-950">
-                <p>We couldn't save this here. Send it by email instead: your details are already filled in, and we'll confirm by reply.</p>
+                <p>We couldn't open the payment page. You haven't been charged. Try again, or book by email: your details are already filled in.</p>
                 <a href={mailto} className="mt-3 inline-block rounded-full bg-neutral-900 px-5 py-2.5 font-medium text-white hover:bg-neutral-700">
-                  Reserve by email
+                  Book by email
                 </a>
               </div>
             )}
 
             <button type="submit" disabled={sending} className="w-full rounded-full bg-neutral-900 px-6 py-3 font-medium text-white hover:bg-neutral-700 disabled:opacity-60">
-              {sending ? "Reserving…" : "Reserve"}
+              {sending ? "One moment…" : total > 0 ? `Pay ${formatEur(total)}` : "Book for free"}
             </button>
             <p className="text-sm text-neutral-600">
-              We use your details only to organise this retreat. See our <a href="/privacy-policy" target="_blank" className="underline">privacy policy</a>.
+              {total > 0 && "You pay by card on Stripe's secure page. "}We use your details only to organise this retreat. See our <a href="/privacy-policy" target="_blank" className="underline">privacy policy</a>.
             </p>
           </form>
         )}

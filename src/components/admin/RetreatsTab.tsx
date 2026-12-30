@@ -23,7 +23,8 @@ interface Reservation {
   total_eur: number;
   code: string | null;
   percent_off: number;
-  status: "reserved" | "waitlist" | "cancelled";
+  amount_paid_cents: number | null;
+  status: "pending" | "reserved" | "waitlist" | "cancelled";
   created_at: string;
 }
 
@@ -37,6 +38,7 @@ interface Code {
 
 const placeOf = (slug: string) => RETREATS.find((r) => r.slug === slug)?.place ?? slug;
 const people = (rows: Reservation[]) => rows.reduce((n, r) => n + r.guests, 0);
+const paidEur = (rows: Reservation[]) => rows.reduce((n, r) => n + (r.amount_paid_cents ?? 0) / 100, 0);
 const value = (rows: Reservation[]) => rows.reduce((n, r) => n + Number(r.total_eur), 0);
 
 export function RetreatsTab({ adminPassword }: { adminPassword: string }) {
@@ -94,7 +96,7 @@ export function RetreatsTab({ adminPassword }: { adminPassword: string }) {
               </CardHeader>
               <CardContent>
                 <p className="text-2xl font-bold">{people(rows)} of 16 places</p>
-                <p className="text-sm text-muted-foreground">{formatEur(value(rows))} once everyone has paid</p>
+                <p className="text-sm text-muted-foreground">{formatEur(paidEur(rows))} paid</p>
               </CardContent>
             </Card>
           );
@@ -104,7 +106,7 @@ export function RetreatsTab({ adminPassword }: { adminPassword: string }) {
       <Card>
         <CardHeader>
           <CardTitle>Reservations</CardTitle>
-          <CardDescription>These are free reservations. Payments aren't tracked here.</CardDescription>
+          <CardDescription>Pending means the guest is still on the Stripe payment page.</CardDescription>
         </CardHeader>
         <CardContent className="overflow-x-auto">
           {reservations.length === 0 ? <p>No reservations yet.</p> : (
@@ -129,14 +131,14 @@ export function RetreatsTab({ adminPassword }: { adminPassword: string }) {
                     <TableCell>{r.guests}</TableCell>
                     <TableCell>{formatEur(Number(r.total_eur))}</TableCell>
                     <TableCell className="whitespace-nowrap">{r.code ? `${r.code} (-${r.percent_off}%)` : ""}</TableCell>
-                    <TableCell><Badge variant={r.status === "reserved" ? "default" : "secondary"}>{r.status}</Badge></TableCell>
+                    <TableCell><Badge variant={r.status === "reserved" ? "default" : "secondary"}>{r.amount_paid_cents ? (r.status === "cancelled" ? "cancelled, was paid" : "paid") : r.status}</Badge></TableCell>
                     <TableCell>
-                      {r.status !== "cancelled" && (
+                      {(r.status === "reserved" || r.status === "waitlist") && (
                         <Button
                           variant="outline"
                           size="sm"
                           disabled={change.isPending}
-                          onClick={() => { if (window.confirm(`Cancel ${r.name}'s reservation? They won't be emailed.`)) change.mutate({ action: "cancel-reservation", id: r.id }); }}
+                          onClick={() => { if (window.confirm(`Cancel ${r.name}'s reservation? They won't be emailed.${r.amount_paid_cents ? " This doesn't refund them: do that in Stripe." : ""}`)) change.mutate({ action: "cancel-reservation", id: r.id }); }}
                         >
                           Cancel
                         </Button>
@@ -172,7 +174,7 @@ export function RetreatsTab({ adminPassword }: { adminPassword: string }) {
                 </TableHeader>
                 <TableBody>
                   {codes.map((c) => {
-                    const rows = reservations.filter((r) => r.code === c.code && r.status !== "cancelled");
+                    const rows = reservations.filter((r) => r.code === c.code && (r.status === "reserved" || r.status === "waitlist"));
                     return (
                       <TableRow key={c.code} className={c.active ? "" : "opacity-50"}>
                         <TableCell className="font-medium">{c.code}</TableCell>
