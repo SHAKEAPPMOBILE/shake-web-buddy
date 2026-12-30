@@ -85,7 +85,7 @@ async function sendBookingEmails(b: Booking, paid: boolean) {
       from: "SHAKE <noreply@shakeapp.today>",
       to: NOTIFY_EMAILS,
       subject: `${waitlist ? "New retreat waitlist entry" : paid ? "New paid retreat booking" : "New retreat booking"}: ${retreat.label}`,
-      html: `<p>${escapeHtml(b.name)} (${escapeHtml(b.email)}${b.whatsapp ? `, WhatsApp ${escapeHtml(b.whatsapp)}` : ""})</p><p>${summary}</p>${b.note ? `<p>${escapeHtml(b.note)}</p>` : ""}<p><a href="https://www.shakeapp.today/admin">See all bookings in the admin portal</a></p>`,
+      html: `<p>${escapeHtml(b.name)} (${escapeHtml(b.email)}${b.whatsapp ? `, WhatsApp ${escapeHtml(b.whatsapp)}` : ""})</p><p>${summary}</p>${b.note ? `<p>${escapeHtml(b.note)}</p>` : ""}<p><a href="https://www.shakeapp.today/retreats/admin">See all bookings</a></p>`,
     }),
   ]);
   results.filter((r) => !r.success).forEach((r) => console.error("[reserve-retreat] email failed:", r.error));
