@@ -823,6 +823,13 @@ export function HomeTab({ onSelectActivity, onConfirmActivity, showActivities = 
             {t('home.letsShake', "Let's Shake!")}
           </button>
 
+          <Link
+            to="/retreats"
+            className="mt-4 px-6 py-2.5 rounded-full border border-border bg-card text-foreground font-medium hover:bg-secondary transition-colors"
+          >
+            {t('home.retreats', 'Retreats 2027')}
+          </Link>
+
           {/* Terms and Privacy disclaimer */}
           <div
             className="text-sm text-muted-foreground mt-6 animate-fade-in opacity-0"

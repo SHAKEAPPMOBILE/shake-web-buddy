@@ -10,7 +10,7 @@ const DISMISSED_KEY = "shake_get_app_pill_dismissed_at";
 const HIDE_AFTER_DISMISS_MS = 7 * 24 * 60 * 60 * 1000;
 // Pages where a floating pill would sit on top of something that matters (the plan form's typing bar, the
 // admin tools) or that already has its own download call to action.
-const HIDDEN_ON = ["/propose-plan", "/auth", "/admin", "/pager", "/invite", "/guest", "/subscription-success"];
+const HIDDEN_ON = ["/propose-plan", "/auth", "/admin", "/pager", "/invite", "/guest", "/subscription-success", "/retreats"];
 
 function dismissedRecently(): boolean {
   try {

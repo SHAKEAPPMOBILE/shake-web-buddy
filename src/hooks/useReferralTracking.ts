@@ -51,7 +51,7 @@ export function useReferralTracking() {
       "auth", "profile", "admin", "welcome",
       "privacy-policy", "terms-of-service", "community-guidelines", "photo-credits",
       "subscription-success", "propose-plan", "plans",
-      "chat", "events", "home", "invite", "guest", ""
+      "chat", "events", "home", "invite", "guest", "retreats", ""
     ];
 
     if (

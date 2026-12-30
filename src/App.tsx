@@ -41,6 +41,7 @@ import EventChatPage from "./pages/EventChatPage";
 import ShareLanding from "./pages/ShareLanding";
 import GuestPlanPage from "./pages/GuestPlanPage";
 import Pager from "./pages/Pager";
+import Retreats from "./pages/Retreats";
 
 const queryClient = new QueryClient();
 
@@ -51,7 +52,7 @@ const KNOWN_ROUTES = new Set([
   "auth", "profile", "admin", "welcome",
   "privacy-policy", "terms-of-service", "community-guidelines", "photo-credits",
   "subscription-success", "propose-plan", "plans",
-  "chat", "events", "home", "invite", "guest", "pager", "",
+  "chat", "events", "home", "invite", "guest", "pager", "retreats", "",
 ]);
 
 // Component to track referral codes from URLs.
@@ -172,6 +173,7 @@ const App = () => {
                     <Route path="/invite/:activityId" element={<ShareLanding />} />
                     <Route path="/guest/:token" element={<GuestPlanPage />} />
                     <Route path="/pager" element={<Pager />} />
+                    <Route path="/retreats/:slug?" element={<Retreats />} />
                     <Route path="/*" element={<IOSAppLayout />} />
                     <Route path="*" element={<NotFound />} />
                   </Routes>
