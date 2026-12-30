@@ -74,6 +74,10 @@ verify_jwt = false
 [functions.guest-join-plan]
 verify_jwt = false
 
+# Retreat reservations — open to visitors without an account.
+[functions.reserve-retreat]
+verify_jwt = false
+
 [functions.get-guest-join]
 verify_jwt = false
 

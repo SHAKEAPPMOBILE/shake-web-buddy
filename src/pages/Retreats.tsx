@@ -1,0 +1,201 @@
+import { useEffect, useRef, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { Check } from "lucide-react";
+import { RETREATS, ROOM_LABELS, type Retreat, type RetreatRoom } from "@/data/retreats";
+import { ReserveRetreatDialog } from "@/components/ReserveRetreatDialog";
+import { useScrollNudge } from "@/hooks/useScrollNudge";
+import { formatEur } from "@/lib/formatEur";
+import logoShake from "@/assets/shake-logo-new.png";
+
+const FAQ = [
+  {
+    q: "Do I pay now?",
+    a: "No. Reserving is free. Once the venue and dates are confirmed, we email you the payment details and terms, and you decide then.",
+  },
+  {
+    q: "What if not enough people join?",
+    a: "Each retreat needs about 10 people to go ahead. If we don't get there we'll tell you, and you won't have paid anything.",
+  },
+  {
+    q: "Can I come on my own?",
+    a: "Yes, most of the point is meeting people. In a shared room we'll pair you with someone, or you can take a private room.",
+  },
+  {
+    q: "What will we do all day?",
+    a: "We're planning yoga, time to work together, workshops and shared meals, with plenty of it optional. You'll get the full programme before you pay.",
+  },
+];
+
+export default function Retreats() {
+  const { slug } = useParams<{ slug?: string }>();
+  const scrollRef = useRef<HTMLElement>(null);
+  useScrollNudge(scrollRef);
+  const [booking, setBooking] = useState<{ retreat: Retreat; room: RetreatRoom } | null>(null);
+
+  useEffect(() => {
+    const previous = document.title;
+    document.title = "Retreats 2027 | SHAKE";
+    return () => { document.title = previous; };
+  }, []);
+
+  const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ block: "start" });
+
+  // /retreats/koh-lanta opens the page at that retreat, so each post can link to its own.
+  useEffect(() => {
+    if (!slug || !RETREATS.some((r) => r.slug === slug)) return;
+    // After useScrollNudge's frame, which would otherwise cancel this scroll.
+    const timer = setTimeout(() => document.getElementById(slug)?.scrollIntoView({ block: "start", behavior: "instant" }), 50);
+    return () => clearTimeout(timer);
+  }, [slug]);
+
+  return (
+    <div className="h-[100dvh] bg-background flex flex-col overflow-hidden safe-area-top">
+      <main ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto motion-safe:scroll-smooth">
+        <header className="mx-auto max-w-6xl px-5 sm:px-8 pt-5">
+          <Link to="/" className="inline-flex items-center gap-2 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-foreground">
+            <img src={logoShake} alt="" className="h-8 w-auto" />
+            <span className="font-display text-lg font-bold text-foreground">shake social</span>
+          </Link>
+        </header>
+
+        <section className="mx-auto max-w-6xl px-5 sm:px-8 pt-10 sm:pt-14">
+          <h1 className="max-w-3xl font-display font-bold text-foreground text-4xl sm:text-6xl leading-[1.04] tracking-tight text-balance">
+            Bring your laptop. Leave with friends.
+          </h1>
+          <p className="mt-5 max-w-xl text-lg leading-relaxed text-muted-foreground">
+            Three small retreats for digital nomads, founders and creatives in spring 2027. Reserve a spot for free and pay only when dates are confirmed.
+          </p>
+
+          <ul className="mt-9 -mx-5 px-5 sm:mx-0 sm:px-0 flex sm:grid sm:grid-cols-3 gap-4 sm:gap-6 overflow-x-auto sm:overflow-visible snap-x snap-mandatory">
+            {RETREATS.map((r) => (
+              <li key={r.slug} className="relative shrink-0 w-[76vw] max-w-[320px] sm:w-auto sm:max-w-none snap-center">
+                <button
+                  type="button"
+                  onClick={() => scrollTo(r.slug)}
+                  className="relative block w-full overflow-hidden rounded-t-full text-left focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-foreground"
+                >
+                  <img src={`/images/retreats/${r.slug}-tall.webp`} alt="" width={1080} height={1350} className="w-full aspect-[4/5] object-cover" />
+                </button>
+                <p className="mt-3 font-display text-xl font-bold text-foreground">{r.place}</p>
+                <p className="text-muted-foreground">{r.dates}</p>
+                <p className="text-foreground">From {formatEur(r.prices.shared)} per person</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <div className="mt-16 sm:mt-24 flex flex-col gap-16 sm:gap-24">
+          {RETREATS.map((r) => (
+            <RetreatSection key={r.slug} retreat={r} onReserve={(room) => setBooking({ retreat: r, room })} />
+          ))}
+        </div>
+
+        <section className="mx-auto max-w-6xl px-5 sm:px-8 mt-20 sm:mt-28">
+          <h2 className="font-display text-3xl sm:text-4xl font-bold text-foreground">Before you reserve</h2>
+          <dl className="mt-8 grid gap-x-12 gap-y-8 sm:grid-cols-2">
+            {FAQ.map((f) => (
+              <div key={f.q}>
+                <dt className="text-lg font-semibold text-foreground">{f.q}</dt>
+                <dd className="mt-1.5 max-w-prose leading-relaxed text-muted-foreground">{f.a}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+
+        <footer className="mx-auto max-w-6xl px-5 sm:px-8 mt-20 pb-[calc(env(safe-area-inset-bottom,0px)+3rem)] flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
+          <a href="mailto:contact@shakeapp.today" className="underline hover:text-foreground">contact@shakeapp.today</a>
+          <Link to="/terms-of-service" className="underline hover:text-foreground">Terms</Link>
+          <Link to="/privacy-policy" className="underline hover:text-foreground">Privacy policy</Link>
+        </footer>
+      </main>
+
+      {booking && (
+        <ReserveRetreatDialog retreat={booking.retreat} initialRoom={booking.room} onClose={() => setBooking(null)} />
+      )}
+    </div>
+  );
+}
+
+function RetreatSection({ retreat: r, onReserve }: { retreat: Retreat; onReserve: (room: RetreatRoom) => void }) {
+  return (
+    // Dark text on the tint in both themes: the tint is always light.
+    <section id={r.slug} aria-labelledby={`${r.slug}-title`} className="text-neutral-900" style={{ background: r.tint }}>
+      <div className="mx-auto max-w-6xl px-5 sm:px-8 pt-5 sm:pt-8">
+        <div className="grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-3 sm:grid-rows-2">
+          {r.photos.map((p, i) => (
+            <img
+              key={p.src}
+              src={p.src}
+              alt={p.alt}
+              loading="lazy"
+              className={`w-full h-full aspect-[3/2] object-cover rounded-lg ${i === 0 ? "col-span-2 sm:row-span-2" : ""}`}
+            />
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-neutral-700">
+          Photos of the area, cropped:{" "}
+          {r.photos.map((p, i) => (
+            <span key={p.src}>
+              {i > 0 && ", "}
+              <a href={p.credit.source} target="_blank" rel="noopener noreferrer" className="underline">{p.credit.author}</a>{" ("}
+              <a href={p.credit.licenseUrl} target="_blank" rel="noopener noreferrer" className="underline">{p.credit.license}</a>)
+            </span>
+          ))}
+        </p>
+      </div>
+      <div className="mx-auto max-w-6xl px-5 sm:px-8 py-10 sm:py-14 grid gap-10 lg:grid-cols-[1fr_360px] lg:gap-16">
+        <div>
+          <h2 id={`${r.slug}-title`} className="font-display text-4xl sm:text-5xl font-bold tracking-tight">{r.place}</h2>
+          <p className="mt-2 text-lg">{r.region}</p>
+          <p className="mt-5 max-w-prose text-lg leading-relaxed">{r.summary}</p>
+
+          <div className="mt-8 grid gap-8 sm:grid-cols-2">
+            <div>
+              <h3 className="font-semibold">Included</h3>
+              <ul className="mt-2 space-y-2">
+                {r.included.map((item) => (
+                  <li key={item} className="flex gap-2 leading-snug">
+                    <Check className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <h3 className="font-semibold">Not included</h3>
+              <ul className="mt-2 space-y-2 leading-snug">
+                {r.notIncluded.map((item) => <li key={item}>{item}</li>)}
+              </ul>
+              <h3 className="mt-6 font-semibold">Getting there</h3>
+              <p className="mt-2 leading-snug">{r.gettingThere}</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="self-start bg-white rounded-2xl p-6">
+          <p className="font-display text-2xl font-bold">{r.dates}</p>
+          <p className="mt-1 text-neutral-600">{r.nights} nights, around 10–16 people. We're finalising these dates with the venue.</p>
+          <div className="mt-5 divide-y divide-neutral-200 border-y border-neutral-200">
+            {(Object.keys(ROOM_LABELS) as RetreatRoom[]).map((room) => (
+              <div key={room} className="flex items-center justify-between gap-4 py-3.5">
+                <div>
+                  <p>{ROOM_LABELS[room]}</p>
+                  <p className="font-display text-2xl font-bold">{formatEur(r.prices[room])}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onReserve(room)}
+                  aria-label={`Reserve a ${ROOM_LABELS[room].toLowerCase()} in ${r.place}`}
+                  className="rounded-full bg-neutral-900 px-6 py-2.5 font-medium text-white hover:bg-neutral-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
+                >
+                  Reserve
+                </button>
+              </div>
+            ))}
+          </div>
+          <p className="mt-4 text-sm text-neutral-600">Price per person for the whole stay. Nothing to pay today.</p>
+        </div>
+      </div>
+    </section>
+  );
+}
