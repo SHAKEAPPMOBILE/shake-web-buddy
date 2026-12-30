@@ -12,7 +12,7 @@ interface Props {
 }
 
 const FIELD =
-  "mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2.5 text-base text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-900";
+  "w-full rounded-lg border border-neutral-300 bg-white px-3 py-2.5 text-base text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-900";
 
 export function ReserveRetreatDialog({ retreat, initialRoom, onClose }: Props) {
   const [room, setRoom] = useState<RetreatRoom>(initialRoom);
@@ -23,24 +23,51 @@ export function ReserveRetreatDialog({ retreat, initialRoom, onClose }: Props) {
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(false);
-  const [result, setResult] = useState<"reserved" | "waitlist" | null>(null);
+  const [code, setCode] = useState("");
+  const [applied, setApplied] = useState<{ code: string; percentOff: number } | null>(null);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [checkingCode, setCheckingCode] = useState(false);
+  const [result, setResult] = useState<{ status: "reserved" | "waitlist"; total: number; already: boolean } | null>(null);
 
   const errorRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (error) errorRef.current?.scrollIntoView({ block: "center" }); }, [error]);
 
-  const total = retreat.prices[room] * guests;
+  const fullPrice = retreat.prices[room] * guests;
+  // Display only: the server works out the price it stores.
+  const total = Math.round(fullPrice * (100 - (applied?.percentOff ?? 0))) / 100;
+  const typedCode = code.trim().toUpperCase();
+
+  const applyCode = async () => {
+    if (!typedCode || checkingCode) return;
+    setCheckingCode(true);
+    setCodeError(null);
+    setApplied(null);
+    const { data, error: fnError } = await supabase.functions.invoke("reserve-retreat", {
+      body: { action: "check-code", code: typedCode, guests },
+    });
+    setCheckingCode(false);
+    if (fnError) setCodeError("We couldn't check this code. Try again.");
+    else if (!data?.success) setCodeError("This code isn't valid or has been used up.");
+    else setApplied({ code: typedCode, percentOff: data.percentOff });
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (sending) return;
     setSending(true);
     setError(false);
+    setCodeError(null);
     try {
       const { data, error: fnError } = await supabase.functions.invoke("reserve-retreat", {
-        body: { retreat: retreat.slug, room, guests, name, email, whatsapp, note },
+        body: { retreat: retreat.slug, room, guests, name, email, whatsapp, note, code: typedCode },
       });
+      if (data?.invalidCode) {
+        setApplied(null);
+        setCodeError("This code isn't valid or has been used up. Remove it to continue.");
+        return;
+      }
       if (fnError || !data?.success) throw fnError ?? new Error("Reservation was not saved");
-      setResult(data.status === "waitlist" ? "waitlist" : "reserved");
+      setResult({ status: data.status === "waitlist" ? "waitlist" : "reserved", total: data.total, already: Boolean(data.already) });
     } catch (err) {
       console.error("[ReserveRetreatDialog] reservation failed:", err);
       setError(true);
@@ -60,6 +87,7 @@ export function ReserveRetreatDialog({ retreat, initialRoom, onClose }: Props) {
       `Name: ${name}`,
       `Email: ${email}`,
       ...(whatsapp ? [`WhatsApp: ${whatsapp}`] : []),
+      ...(typedCode ? [`Code: ${typedCode}`] : []),
       ...(note ? [`Note: ${note}`] : []),
     ].join("\r\n"),
   )}`;
@@ -76,12 +104,12 @@ export function ReserveRetreatDialog({ retreat, initialRoom, onClose }: Props) {
         {result ? (
           <div className="py-4">
             <DialogTitle className="font-display text-2xl font-bold">
-              {result === "waitlist" ? "You're on the waiting list" : "Your spot is reserved"}
+              {result.status === "waitlist" ? "You're on the waiting list" : result.already ? "You already have a spot" : "Your spot is reserved"}
             </DialogTitle>
             <DialogDescription className="mt-3 text-base leading-relaxed text-neutral-600">
-              {result === "waitlist"
+              {result.status === "waitlist"
                 ? `${retreat.place} is full right now. We'll email ${email} if a place opens up.`
-                : `We'll email ${email} as soon as ${retreat.place} is confirmed, with the programme and payment details. You haven't paid anything.`}
+                : `We'll email ${email} as soon as ${retreat.place} is confirmed, with the programme and payment details. Your total is ${formatEur(result.total)}, and you haven't paid anything.`}
             </DialogDescription>
             <button type="button" onClick={onClose} className="mt-6 rounded-full bg-neutral-900 px-6 py-3 font-medium text-white hover:bg-neutral-700">
               Back to retreats
@@ -112,30 +140,56 @@ export function ReserveRetreatDialog({ retreat, initialRoom, onClose }: Props) {
 
             <label className="block font-medium">
               People
-              <select value={guests} onChange={(e) => setGuests(Number(e.target.value))} className={FIELD}>
+              <select value={guests} onChange={(e) => setGuests(Number(e.target.value))} className={`mt-1 ${FIELD}`}>
                 {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
             </label>
             <label className="block font-medium">
               Name
-              <input required maxLength={100} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className={FIELD} />
+              <input required maxLength={100} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className={`mt-1 ${FIELD}`} />
             </label>
             <label className="block font-medium">
               Email
-              <input required type="email" maxLength={200} autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={FIELD} />
+              <input required type="email" maxLength={200} autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={`mt-1 ${FIELD}`} />
             </label>
             <label className="block font-medium">
               WhatsApp (optional)
-              <input type="tel" maxLength={40} autoComplete="tel" placeholder="+351…" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} className={FIELD} />
+              <input type="tel" maxLength={40} autoComplete="tel" placeholder="+351…" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} className={`mt-1 ${FIELD}`} />
             </label>
             <label className="block font-medium">
               Anything we should know? (optional)
-              <textarea rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} className={FIELD} />
+              <textarea rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} className={`mt-1 ${FIELD}`} />
             </label>
+
+            <div>
+              <label htmlFor="retreat-code" className="block font-medium">Discount code (optional)</label>
+              <div className="mt-1 flex gap-2">
+                <input
+                  id="retreat-code"
+                  maxLength={30}
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  value={code}
+                  onChange={(e) => { setCode(e.target.value); setApplied(null); setCodeError(null); }}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyCode(); } }}
+                  aria-describedby="retreat-code-status"
+                  className={`uppercase ${FIELD}`}
+                />
+                <button type="button" onClick={applyCode} disabled={!typedCode || checkingCode} className="shrink-0 rounded-lg border border-neutral-900 px-4 font-medium hover:bg-neutral-100 disabled:opacity-40">
+                  {checkingCode ? "Checking…" : "Apply"}
+                </button>
+              </div>
+              <p id="retreat-code-status" role="status" className={`mt-1 text-sm ${codeError ? "text-red-700" : "text-green-800"}`}>
+                {codeError ?? (applied ? `${applied.code} applied: ${applied.percentOff}% off` : "")}
+              </p>
+            </div>
 
             <p className="flex items-baseline justify-between border-t border-neutral-200 pt-4">
               <span>Total, once confirmed</span>
-              <span className="font-display text-2xl font-bold">{formatEur(total)}</span>
+              <span>
+                {applied && <s className="mr-2 text-neutral-500">{formatEur(fullPrice)}</s>}
+                <span className="font-display text-2xl font-bold">{formatEur(total)}</span>
+              </span>
             </p>
 
             {error && (

@@ -78,6 +78,10 @@ verify_jwt = false
 [functions.reserve-retreat]
 verify_jwt = false
 
+# Retreats tab in /admin — checks the admin password itself.
+[functions.retreat-admin]
+verify_jwt = false
+
 [functions.get-guest-join]
 verify_jwt = false
 

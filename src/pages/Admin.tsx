@@ -4,12 +4,13 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Loader2, Users, DollarSign, Mail, Shield, BarChart3, CalendarDays } from "lucide-react";
+import { Loader2, Users, DollarSign, Mail, Shield, BarChart3, CalendarDays, Palmtree } from "lucide-react";
 import { VenuesTab } from "@/components/admin/VenuesTab";
 import { UsersTab } from "@/components/admin/UsersTab";
 import { PayoutsTab } from "@/components/admin/PayoutsTab";
 import { VerificationsTab } from "@/components/admin/VerificationsTab";
 import { AnalyticsTab } from "@/components/admin/AnalyticsTab";
+import { RetreatsTab } from "@/components/admin/RetreatsTab";
 import { EventsTab } from "@/components/admin/EventsTab";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { MinimalBackButton } from "@/components/MinimalBackButton";
@@ -284,7 +285,7 @@ export default function Admin() {
         </div>
 
         <Tabs defaultValue="analytics" className="w-full">
-          <TabsList className="grid w-full grid-cols-6 max-w-4xl">
+          <TabsList className="grid w-full grid-cols-7 max-w-5xl">
             <TabsTrigger value="analytics" className="flex items-center gap-2">
               <BarChart3 className="w-4 h-4" />
               Analytics
@@ -308,6 +309,10 @@ export default function Admin() {
             <TabsTrigger value="events" className="flex items-center gap-2">
               <CalendarDays className="w-4 h-4" />
               Events
+            </TabsTrigger>
+            <TabsTrigger value="retreats" className="flex items-center gap-2">
+              <Palmtree className="w-4 h-4" />
+              Retreats
             </TabsTrigger>
           </TabsList>
 
@@ -333,6 +338,10 @@ export default function Admin() {
 
           <TabsContent value="events" className="mt-6">
             <EventsTab />
+          </TabsContent>
+
+          <TabsContent value="retreats" className="mt-6">
+            <RetreatsTab adminPassword={password} />
           </TabsContent>
         </Tabs>
       </div>

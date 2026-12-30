@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Check } from "lucide-react";
-import { RETREATS, ROOM_LABELS, type Retreat, type RetreatRoom } from "@/data/retreats";
+import { RETREATS, ROOM_LABELS, type Retreat, type RetreatRoom, type RetreatVenue } from "@/data/retreats";
 import { ReserveRetreatDialog } from "@/components/ReserveRetreatDialog";
 import { useScrollNudge } from "@/hooks/useScrollNudge";
 import { formatEur } from "@/lib/formatEur";
@@ -51,40 +51,45 @@ export default function Retreats() {
   return (
     <div className="h-[100dvh] bg-background flex flex-col overflow-hidden safe-area-top">
       <main ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto motion-safe:scroll-smooth">
-        <header className="mx-auto max-w-6xl px-5 sm:px-8 pt-5">
-          <Link to="/" className="inline-flex items-center gap-2 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-foreground">
-            <img src={logoShake} alt="" className="h-8 w-auto" />
-            <span className="font-display text-lg font-bold text-foreground">shake social</span>
-          </Link>
-        </header>
+        {/* Fills exactly one screen, so all three retreats are visible without scrolling. The pictures take whatever height is left. */}
+        <div className="mx-auto max-w-6xl px-5 sm:px-8 h-full min-h-[540px] max-h-[800px] flex flex-col pt-4 pb-5">
+          <header>
+            <Link to="/" className="inline-flex items-center gap-2 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-foreground">
+              <img src={logoShake} alt="" className="h-8 w-auto" />
+              <span className="font-display text-lg font-bold text-foreground">shake social</span>
+            </Link>
+          </header>
 
-        <section className="mx-auto max-w-6xl px-5 sm:px-8 pt-10 sm:pt-14">
-          <h1 className="max-w-3xl font-display font-bold text-foreground text-4xl sm:text-6xl leading-[1.04] tracking-tight text-balance">
+          <h1 className="mt-4 sm:mt-5 font-display font-bold text-foreground text-3xl sm:text-4xl lg:text-5xl leading-[1.04] tracking-tight text-balance">
             Bring your laptop. Leave with friends.
           </h1>
-          <p className="mt-5 max-w-xl text-lg leading-relaxed text-muted-foreground">
-            Three small retreats for digital nomads, founders and creatives in spring 2027. Reserve a spot for free and pay only when dates are confirmed.
+          <p className="mt-2 text-muted-foreground leading-snug">
+            Small retreats for digital nomads, founders and creatives in spring 2027. Reserve for free, pay only when dates are confirmed.
           </p>
 
-          <ul className="mt-9 -mx-5 px-5 sm:mx-0 sm:px-0 flex sm:grid sm:grid-cols-3 gap-4 sm:gap-6 overflow-x-auto sm:overflow-visible snap-x snap-mandatory">
+          <ul className="mt-4 sm:mt-5 flex-1 min-h-0 grid grid-rows-3 sm:grid-rows-1 sm:grid-cols-3 gap-3 sm:gap-6">
             {RETREATS.map((r) => (
-              <li key={r.slug} className="relative shrink-0 w-[76vw] max-w-[320px] sm:w-auto sm:max-w-none snap-center">
+              <li key={r.slug} className="min-h-0">
                 <button
                   type="button"
                   onClick={() => scrollTo(r.slug)}
-                  className="relative block w-full overflow-hidden rounded-t-full text-left focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-foreground"
+                  className="h-full w-full flex sm:flex-col items-center sm:items-stretch gap-4 sm:gap-3 text-left rounded-lg focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-foreground"
                 >
-                  <img src={`/images/retreats/${r.slug}-tall.webp`} alt="" width={1080} height={1350} className="w-full aspect-[4/5] object-cover" />
+                  <span className="relative block h-full w-28 shrink-0 sm:h-auto sm:w-full sm:flex-1 sm:min-h-0 overflow-hidden rounded-t-full">
+                    <img src={`/images/retreats/${r.slug}-tall.webp`} alt="" className="absolute inset-0 h-full w-full object-cover object-[50%_88%]" />
+                  </span>
+                  <span className="block">
+                    <span className="block font-display text-lg lg:text-xl font-bold leading-tight text-foreground">{r.place}, {r.country}</span>
+                    <span className="block text-muted-foreground">{r.dates}</span>
+                    <span className="block text-foreground">From {formatEur(r.prices.shared)} per person</span>
+                  </span>
                 </button>
-                <p className="mt-3 font-display text-xl font-bold text-foreground">{r.place}</p>
-                <p className="text-muted-foreground">{r.dates}</p>
-                <p className="text-foreground">From {formatEur(r.prices.shared)} per person</p>
               </li>
             ))}
           </ul>
-        </section>
+        </div>
 
-        <div className="mt-16 sm:mt-24 flex flex-col gap-16 sm:gap-24">
+        <div className="mt-6 sm:mt-10 flex flex-col gap-16 sm:gap-24">
           {RETREATS.map((r) => (
             <RetreatSection key={r.slug} retreat={r} onReserve={(room) => setBooking({ retreat: r, room })} />
           ))}
@@ -196,6 +201,49 @@ function RetreatSection({ retreat: r, onReserve }: { retreat: Retreat; onReserve
           <p className="mt-4 text-sm text-neutral-600">Price per person for the whole stay. Nothing to pay today.</p>
         </div>
       </div>
+
+      <div className="mx-auto max-w-6xl px-5 sm:px-8 pb-10 sm:pb-14 grid gap-8 lg:grid-cols-2 lg:gap-16">
+        <div>
+          <h3 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">Where we plan to stay: {r.venue.name}</h3>
+          <p className="mt-3 max-w-prose text-lg leading-relaxed">{r.venue.about}</p>
+          <ul className="mt-4 space-y-2">
+            {r.venue.facts.map((fact) => (
+              <li key={fact} className="flex gap-2 leading-snug">
+                <Check className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                {fact}
+              </li>
+            ))}
+          </ul>
+          <a href={r.venue.website} target="_blank" rel="noopener noreferrer" className="mt-5 inline-block font-medium underline underline-offset-4">
+            Visit the {r.venue.name} website
+          </a>
+        </div>
+        <VenueMedia venue={r.venue} />
+      </div>
     </section>
+  );
+}
+
+function VenueMedia({ venue }: { venue: RetreatVenue }) {
+  if (venue.media.kind === "youtube") {
+    return (
+      <iframe
+        src={`https://www.youtube-nocookie.com/embed/${venue.media.id}?rel=0`}
+        title={`Video tour of ${venue.name}`}
+        loading="lazy"
+        allow="encrypted-media; picture-in-picture; fullscreen"
+        allowFullScreen
+        referrerPolicy="strict-origin-when-cross-origin"
+        className="w-full aspect-video self-start rounded-lg border-0 bg-black"
+      />
+    );
+  }
+  return (
+    <iframe
+      src={`https://www.instagram.com/${venue.media.handle}/embed/`}
+      title={`Photos from ${venue.name} on Instagram`}
+      loading="lazy"
+      className="w-full h-[470px] sm:h-[600px] rounded-lg border-0 bg-white"
+    />
   );
 }
