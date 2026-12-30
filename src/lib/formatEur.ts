@@ -1,3 +1,4 @@
-const eur = new Intl.NumberFormat("en-IE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+const whole = new Intl.NumberFormat("en-IE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+const cents = new Intl.NumberFormat("en-IE", { style: "currency", currency: "EUR" });
 
-export const formatEur = (amount: number) => eur.format(amount);
+export const formatEur = (amount: number) => (Number.isInteger(amount) ? whole : cents).format(amount);
